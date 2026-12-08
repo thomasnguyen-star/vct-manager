@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VALORANT Esports Manager 2026 — FM27 Pure 2D Tactical Edition</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- MODAL CHỌN ĐỘI TUYỂN -->
+<div id="team-select-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box">
+        <div style="text-align:center; margin-bottom:18px;">
+            <span class="role-tag" style="font-size:0.8rem; padding:5px 12px;">FM27 PURE 2D TACTICAL ENGINE • CLEAN-SHEET REBUILD</span>
+            <h2 style="font-size:1.7rem; margin-top:10px; color:white;">CHỌN ĐỘI TUYỂN VCT 2026 DẪN DẮT</h2>
+            <p class="sub-text">Sa bàn 2D thuần khiết chuẩn Football Manager 2027: Phân tầng vị trí (Entry / Support / Flank Watch), Bắn rỉa & Giật lùi nấp góc (Jiggle & Fall Back), Nhử gỡ bom (Tap Defuse) và 2 cột Thanh Máu 5v5 chuẩn VCT.</p>
+        </div>
+        <div style="display:flex; justify-content:center; gap:8px; margin-bottom:15px; flex-wrap:wrap;">
+            <button class="btn btn-outline" onclick="renderFranchiseModal('ALL')">Tất Cả</button>
+            <button class="btn btn-outline" onclick="renderFranchiseModal('Pacific')">VCT Pacific</button>
+            <button class="btn btn-outline" onclick="renderFranchiseModal('Americas')">VCT Americas</button>
+            <button class="btn btn-outline" onclick="renderFranchiseModal('EMEA')">VCT EMEA</button>
+            <button class="btn btn-outline" onclick="renderFranchiseModal('China')">VCT China</button>
+        </div>
+        <div class="grid-3" id="franchise-selection-grid" style="max-height:60vh; overflow-y:auto; padding-right:5px;"></div>
+    </div>
+</div>
+
+<header>
+    <div class="brand">
+        <span class="brand-logo" id="ui-team-tag">VCT</span>
+        <div>
+            <h1><span id="ui-my-team-name">VALORANT Manager 2026</span> <span class="badge-fm">FM27 TACTICAL 2D</span></h1>
+            <small id="ui-tournament-phase" style="color: var(--val-gold); font-weight:bold;">● Đang tải mùa giải VCT 2026...</small>
+        </div>
+    </div>
+    <div class="resources">
+        <div class="res-badge" id="ui-lives-badge" style="border-color:#e67e22; color:#e67e22;">Kickoff: 0/3 Thua</div>
+        <div class="res-badge" id="ui-transfer-status" style="border-color:var(--val-cyan); color:var(--val-cyan);">Chuyển Nhượng: MỞ</div>
+        <div class="res-badge res-money">$<span id="ui-budget">180,000</span></div>
+        <div class="res-badge res-rp"><span id="ui-rp">180</span> RP</div>
+        <div class="res-badge res-points"><span id="ui-pts">0</span> Pts</div>
+        <button class="btn-reset" onclick="resetGameData()">Đổi Đội / Reset</button>
+    </div>
+</header>
+
+<nav>
+    <button class="active" onclick="switchTab('roster', this)">1. Đội Hình</button>
+    <button onclick="switchTab('format', this)">2. Lộ Trình VCT</button>
+    <button onclick="switchTab('match', this)">3. Sa Bàn Chiến Thuật FM27 (Bo3)</button>
+    <button onclick="switchTab('market', this)">4. Chuyển Nhượng</button>
+    <button onclick="switchTab('skins', this)">5. Kho Vũ Khí</button>
+    <button onclick="switchTab('standings', this)">6. Bảng Xếp Hạng</button>
+</nav>
+
+<main>
+    <!-- TAB 1: ROSTER -->
+    <section id="tab-roster" class="tab-content active">
+        <div class="section-header">
+            <div>
+                <h2 id="roster-title">Đội Hình Chính Thức</h2>
+                <p class="sub-text">Khu vực: <strong id="ui-my-region" style="color:var(--val-gold);">VCT Pacific</strong> • Đánh giá tổng quát: <strong id="ui-team-ovr" style="color:var(--val-cyan);">88.0 OVR</strong></p>
+            </div>
+            <div style="display:flex; gap:10px;">
+                <button class="btn btn-outline" onclick="vodReview()">Phân Tích VOD Đối Thủ ($3,000)</button>
+                <button class="btn" onclick="trainTeam()">Bootcamp Rèn Kỷ Luật ($6,000)</button>
+            </div>
+        </div>
+        <div class="grid-5" id="roster-grid"></div>
+    </section>
+
+    <!-- TAB 2: FORMAT -->
+    <section id="tab-format" class="tab-content">
+        <div class="section-header">
+            <div>
+                <h2 id="format-region-title">Hệ Thống Giải Đấu VCT 2026</h2>
+                <p class="sub-text">Toàn bộ các chặng đấu diễn ra theo thể thức Best-of-3 chuẩn Riot Games.</p>
+            </div>
+        </div>
+        <div class="grid-3" id="vct-roadmap-cards"></div>
+    </section>
+
+    <!-- TAB 3: SA BÀN 2D THUẦN KHIẾT CHUẨN FOOTBALL MANAGER 2027 + 2 CỘT THANH MÁU VCT -->
+    <section id="tab-match" class="tab-content">
+
+        <!-- BƯỚC 1: BO3 MAP VETO -->
+        <div id="veto-section" class="card">
+            <div class="section-header" style="margin-bottom:8px;">
+                <div>
+                    <h3>Bước 1: Cấm & Chọn Bản Đồ Loạt Trận Bo3 (Map Veto)</h3>
+                    <p id="veto-instruction" style="color:var(--val-teal); font-weight:bold; margin-top:4px;">Lượt 1: Chọn 1 bản đồ để CẤM.</p>
+                </div>
+                <div id="veto-summary-pills" style="display:flex; gap:8px; flex-wrap:wrap;"></div>
+            </div>
+            <div class="map-grid" id="map-pool-grid"></div>
+        </div>
+
+        <!-- BƯỚC 2: 30 AGENTS DRAFT -->
+        <div id="draft-section" class="card" style="display:none;">
+            <div class="section-header" style="margin-bottom:10px;">
+                <div>
+                    <h3 id="draft-map-header">Bước 2: Chọn Đội Hình Đặc Vụ — MAP 1</h3>
+                    <p id="draft-hint" class="sub-text" style="color:var(--val-gold);"></p>
+                </div>
+                <button class="btn" id="btn-confirm-draft" onclick="confirmDraft()" disabled>Khóa Đội Hình & Vào Sa Bàn FM27</button>
+            </div>
+
+            <div style="display:flex; gap:8px; margin-bottom:12px; flex-wrap:wrap;">
+                <button class="speed-btn active" onclick="filterAgentRole('ALL', this)">Tất cả (30)</button>
+                <button class="speed-btn" onclick="filterAgentRole('Duelist', this)">Duelist (9)</button>
+                <button class="speed-btn" onclick="filterAgentRole('Initiator', this)">Initiator (7)</button>
+                <button class="speed-btn" onclick="filterAgentRole('Controller', this)">Controller (7)</button>
+                <button class="speed-btn" onclick="filterAgentRole('Sentinel', this)">Sentinel (7)</button>
+            </div>
+
+            <div class="draft-board">
+                <div class="draft-col">
+                    <h4 style="color:var(--val-teal); margin-bottom:10px;" id="draft-our-title">Đội Hình Của Bạn</h4>
+                    <div id="our-draft-slots"></div>
+                </div>
+                <div class="draft-col" style="flex:2.2;">
+                    <h4 style="margin-bottom:10px;">Danh Sách 30 Đặc Vụ</h4>
+                    <div class="agent-pool-grid" id="agent-selection-grid"></div>
+                </div>
+                <div class="draft-col">
+                    <h4 style="color:var(--val-red); margin-bottom:10px;" id="draft-opp-title">Đội Hình Đối Thủ</h4>
+                    <div id="opp-draft-slots"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- BƯỚC 3: MÀN HÌNH SA BÀN CHIẾN THUẬT FM27 + 2 CỘT THANH MÁU 5v5 ĐỐI XỨNG -->
+        <div id="sim-section" style="display:none;">
+
+            <!-- THANH ĐIỂM SỐ & ĐIỀU KHIỂN ĐẦU TRANG -->
+            <div class="fm-topbar">
+                <div class="fm-series-strip" id="hud-series-maps">
+                    <span>MAP 1: <strong>ASCENT</strong></span>
+                </div>
+
+                <div class="fm-scorebug">
+                    <div class="fm-sb-team left">
+                        <div class="sb-series-pips" id="us-series-pips"><span class="pip"></span><span class="pip"></span></div>
+                        <div class="fm-sb-meta">
+                            <strong id="hud-us-tag">T1</strong>
+                            <small id="hud-us-side" style="color:var(--val-teal);">ATK</small>
+                        </div>
+                        <div class="fm-sb-score teal" id="score-us">0</div>
+                    </div>
+
+                    <div class="fm-sb-clock" id="clock-box">
+                        <small id="ui-phase-label">ROUND 1</small>
+                        <strong id="ui-round-clock">1:40</strong>
+                    </div>
+
+                    <div class="fm-sb-team right">
+                        <div class="fm-sb-score red" id="score-them">0</div>
+                        <div class="fm-sb-meta">
+                            <strong id="hud-them-tag">PRX</strong>
+                            <small id="hud-them-side" style="color:var(--val-red);">DEF</small>
+                        </div>
+                        <div class="sb-series-pips" id="them-series-pips"><span class="pip"></span><span class="pip"></span></div>
+                    </div>
+                </div>
+
+                <div class="fm-view-tools">
+                    <button class="speed-btn active" id="btn-fow" onclick="toggleFogOfWar(this)" title="Sương mù chiến tranh chuẩn HLV">🌫️ Fog: BẬT</button>
+                    <button class="speed-btn active" id="btn-fov" onclick="toggleVisionCones(this)">👁️ Nón Kê Góc</button>
+                    <button class="speed-btn" id="btn-pen" onclick="toggleCoachPen(this)">✏️ Vẽ Sa Bàn</button>
+                    <button class="speed-btn" onclick="clearCoachDrawings()">🗑️</button>
+                    <button class="speed-btn" onclick="toggleScoreboardOverlay()">📊 KDA (Tab)</button>
+                    <button class="speed-btn active" onclick="toggleAudioSFX(this)">🔊</button>
+                </div>
+            </div>
+
+            <!-- BỐ CỤC ĐỐI XỨNG CHUẨN VCT + FM27: TRÁI (5 THẺ MÁU ĐỘI BẠN) — GIỮA (SA BÀN 2D) — PHẢI (5 THẺ MÁU ĐỐI THỦ) -->
+            <div class="fm-symmetric-arena">
+
+                <!-- CỘT TRÁI: 5 THẺ THANH MÁU VCT ĐỘI BẠN + CHỈ ĐẠO VAI TRÒ / MUA SÚNG -->
+                <div class="vct-side-col col-us">
+                    <div class="side-col-header teal">
+                        <span id="left-team-header">ĐỘI CỦA BẠN</span>
+                        <small id="ui-our-creds">TB: $800</small>
+                    </div>
+                    <div id="fm-our-player-cards" class="vct-cards-stack"></div>
+                </div>
+
+                <!-- CHÍNH GIỮA: BÀN SA BÀN 2D THUẦN KHIẾT (620x620) + NHỊP ĐỘ ĐƯỜNG BIÊN -->
+                <div class="fm-center-pitch">
+                    <div class="fm-assman-banner">
+                        <span class="assman-badge">TRỢ LÝ HLV</span>
+                        <span id="fm-assman-text">Kéo thả tuyển thủ trên sa bàn trong Buy Phase để xếp vị trí, Chuột phải để khóa hướng kê tâm.</span>
+                    </div>
+
+                    <div class="fm-board-container">
+                        <!-- Killfeed nổi gọn góc phải trên của Sa bàn -->
+                        <div class="board-killfeed-overlay" id="hud-killfeed"></div>
+
+                        <div class="fm-banner-float">
+                            <div id="hud-big-banner" class="fm-alert-banner" style="display:none;">SPIKE PLANTED</div>
+                            <div id="action-progress-wrap" class="fm-prog-bar" style="display:none;">
+                                <div id="action-progress-bar" class="fm-prog-fill"></div>
+                            </div>
+                        </div>
+
+                        <canvas id="tactical-map-canvas" width="620" height="620"></canvas>
+                        <canvas id="coach-draw-canvas" width="620" height="620"></canvas>
+                    </div>
+
+                    <!-- Thanh Nhịp độ đường biên & Tốc độ trận đấu -->
+                    <div class="fm-touchline-bar">
+                        <div class="fm-mentality-group">
+                            <span style="font-size:0.7rem; color:#8b9bb4; font-weight:800;">NHỊP ĐỘ:</span>
+                            <button class="fm-pill" onclick="setTeamTempo('CAUTIOUS', this)" title="Rỉa máu là lùi ngay về nấp, đi Shift-walk cắt tiếng chân">🛡️ Thận Trọng (Rỉa & Lùi)</button>
+                            <button class="fm-pill active" onclick="setTeamTempo('BALANCED', this)" title="Phối hợp bài bản: Đồ hỗ trợ nổ xong Entry mới lao vào">⚖️ Chuẩn Kỷ Luật</button>
+                            <button class="fm-pill" onclick="setTeamTempo('AGGRESSIVE', this)" title="Chủ động Swing đôi (Double-Peek) ép góc liên tục">🔥 Áp Đặt (Swing Đôi)</button>
+                        </div>
+                        <div class="fm-speed-group">
+                            <button class="speed-btn active" onclick="setSimSpeed(1, this)">1x</button>
+                            <button class="speed-btn" onclick="setSimSpeed(1.8, this)">2x</button>
+                            <button class="speed-btn" onclick="setSimSpeed(3.2, this)">4x</button>
+                            <button class="speed-btn" id="spd-pause" onclick="togglePauseSim(this)">⏸</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- CỘT PHẢI: 5 THẺ THANH MÁU ĐỎ ĐỐI PHƯƠNG ĐỐI XỨNG CHUẨN VCT BROADCAST -->
+                <div class="vct-side-col col-them">
+                    <div class="side-col-header red">
+                        <span id="right-team-header">ĐỐI THỦ</span>
+                        <small id="ui-skin-bonus"></small>
+                    </div>
+                    <div id="fm-opp-player-cards" class="vct-cards-stack"></div>
+                </div>
+
+            </div>
+
+            <!-- BẢNG ĐIỀU KHIỂN CHIẾN THUẬT MACRO, CHỈ SỐ TELEMETRY (xK, WIN PROB) & NHẬT KÝ BÊN DƯỚI -->
+            <div class="fm-bottom-desk">
+                <div class="fm-panel">
+                    <div class="fm-panel-header">
+                        <span>BẢNG CHỈ ĐẠO CHIẾN THUẬT & TELEMETRY</span>
+                        <strong id="stat-target" style="color:var(--val-gold);">Site A</strong>
+                    </div>
+
+                    <div class="fm-telemetry-box">
+                        <div style="display:flex; justify-content:space-between; font-size:0.73rem; font-weight:800; margin-bottom:4px;">
+                            <span style="color:var(--val-teal);" id="prob-us-txt">WIN PROB: 50%</span>
+                            <span style="color:var(--val-red);" id="prob-them-txt">50%</span>
+                        </div>
+                        <div class="prob-bar-bg"><div id="prob-bar-fill" class="prob-bar-teal" style="width:50%;"></div></div>
+
+                        <div class="fm-stat-grid" style="grid-template-columns: repeat(3, 1fr);">
+                            <div class="fm-stat-item"><small>xKills (Kỳ vọng)</small><strong id="stat-xk">0.00 - 0.00</strong></div>
+                            <div class="fm-stat-item"><small>First Bloods</small><strong id="stat-fb">0 - 0</strong></div>
+                            <div class="fm-stat-item"><small>Trade / Giật Lùi</small><strong id="stat-trades">0 / 0</strong></div>
+                        </div>
+                    </div>
+
+                    <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-top:8px;">
+                        <div>
+                            <label class="fm-tiny-label">Kinh tế toàn đội:</label>
+                            <select id="select-buy" class="tac-select" onchange="applyTeamBuyPolicy()">
+                                <option value="auto">Tự động IGL</option>
+                                <option value="eco">Full Eco (Giữ tiền)</option>
+                                <option value="half">Half-Buy (Spectre/Sheriff)</option>
+                                <option value="force">Force Buy (Cạn tiền)</option>
+                                <option value="full">Full Buy (Vandal/Op)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="fm-tiny-label">Cấu trúc vây hãm:</label>
+                            <select id="select-tactic" class="tac-select">
+                                <option value="default">1-3-1 Default (Kiểm soát & Chờ đồ)</option>
+                                <option value="split">2-2-1 Split Pinch (Kẹp 2 hướng + 1 Canh sườn)</option>
+                                <option value="exec">4-1 Disciplined Exec (4 Đánh theo lớp + 1 Anchor)</option>
+                                <option value="fake">Fake Utility & Rotate (Xả đồ giả lừa xoay tua)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="midround-btns" style="margin-top:8px;">
+                        <button class="btn-mid" id="call-exec" onclick="issueMidRoundCall('exec')" disabled>💨 Xả Đồ Vào Site</button>
+                        <button class="btn-mid" id="call-rotate" onclick="issueMidRoundCall('rotate')" disabled>🔄 Rotate Đổi Site</button>
+                        <button class="btn-mid" id="call-save" onclick="issueMidRoundCall('save')" disabled>🛡️ Lùi Save Súng</button>
+                    </div>
+
+                    <div style="display:flex; gap:8px; margin-top:10px;">
+                        <button class="btn" style="flex:1;" id="btn-start-round" onclick="beginBuyPhaseOrSkip()">Hạ Rào Bắt Đầu R1</button>
+                        <button class="btn btn-outline" id="btn-timeout" onclick="callTacticalTimeout()">Timeout (2)</button>
+                    </div>
+
+                    <button class="btn" style="width:100%; margin-top:8px; display:none; background:var(--val-gold); color:#000;" id="btn-next-bo3-map" onclick="proceedToNextBo3Map()">Sang Map Tiếp Theo</button>
+                    <button class="btn" style="width:100%; margin-top:8px; display:none; background:var(--val-green); color:#000;" id="btn-new-match" onclick="setupNewMatch()">Sang Trận Bo3 Tiếp Theo</button>
+                </div>
+
+                <div class="fm-panel">
+                    <div class="fm-panel-header">
+                        <span>NHẬT KÝ CHIẾN THUẬT THỜI GIAN THỰC (TACTICAL PLAY-BY-PLAY)</span>
+                    </div>
+                    <div class="round-log" id="round-log" style="height:265px;"></div>
+                </div>
+            </div>
+
+            <!-- BẢNG THỐNG KÊ KDA & ACS TOÀN TRẬN (PHÍM TAB) -->
+            <div id="vct-kda-panel" class="card kda-scoreboard-card" style="margin-top:14px; display:block;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+                    <div>
+                        <h3 style="color:white; font-size:1rem;">📊 BẢNG THỐNG KÊ CHUYÊN MÔN (ACS, K/D/A, FIRST BLOOD, PLANTS & DEFUSES)</h3>
+                        <small style="color:#9ab;">Bấm phím <strong>TAB</strong> để ẩn/hiện nhanh</small>
+                    </div>
+                    <span id="kda-mvp-badge" class="equipped-badge" style="background:var(--val-gold); font-size:0.76rem; padding:4px 10px;">★ MATCH MVP: ĐANG TÍNH...</span>
+                </div>
+                <div style="overflow-x:auto;">
+                    <table class="val-kda-table">
+                        <thead>
+                            <tr>
+                                <th>Tuyển Thủ / Đặc Vụ</th>
+                                <th>Đội</th>
+                                <th>Vai Trò Hiện Tại</th>
+                                <th>ACS ↓</th>
+                                <th>K</th>
+                                <th>D</th>
+                                <th>A</th>
+                                <th>+/-</th>
+                                <th>FB</th>
+                                <th>PL</th>
+                                <th>DF</th>
+                                <th>Súng & Creds</th>
+                            </tr>
+                        </thead>
+                        <tbody id="kda-scoreboard-body"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- TAB 4: MARKET -->
+    <section id="tab-market" class="tab-content">
+        <div class="section-header">
+            <div>
+                <h2>Trung Tâm Chuyển Nhượng VCT 2026</h2>
+                <p class="sub-text" id="transfer-window-desc">Mở cửa giữa các chặng giải đấu.</p>
+            </div>
+            <button class="btn btn-outline" onclick="simulateAITransfers()">Mô Phỏng Chuyển Nhượng AI</button>
+        </div>
+        <div class="grid-3" id="market-grid"></div>
+    </section>
+
+    <!-- TAB 5: SKINS -->
+    <section id="tab-skins" class="tab-content">
+        <div class="section-header">
+            <div>
+                <h2>Kho Vũ Khí & Radianite (RP)</h2>
+                <p class="sub-text">Tăng chỉ số tự tin đấu súng và đổi màu đường đạn hiển thị trên Sa bàn.</p>
+            </div>
+        </div>
+        <div class="grid-3" id="skins-grid"></div>
+    </section>
+
+    <!-- TAB 6: STANDINGS -->
+    <section id="tab-standings" class="tab-content">
+        <div class="section-header">
+            <div>
+                <h2>Bảng Xếp Hạng VCT 2026 & Đường Tới Champions Shanghai</h2>
+                <p class="sub-text">Theo dõi thứ hạng khu vực và toàn cầu.</p>
+            </div>
+            <div style="display:flex; gap:8px;">
+                <button class="speed-btn active" onclick="renderStandings('MY_REGION', this)">Khu Vực Của Tôi</button>
+                <button class="speed-btn" onclick="renderStandings('GLOBAL', this)">Toàn Cầu (4 Khu Vực)</button>
+            </div>
+        </div>
+        <div class="card">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Hạng</th>
+                        <th>Đội Tuyển</th>
+                        <th>Khu Vực</th>
+                        <th>Đội Hình Hiện Tại</th>
+                        <th>OVR</th>
+                        <th>Thành Tích (Bo3)</th>
+                        <th>Champ Pts</th>
+                    </tr>
+                </thead>
+                <tbody id="standings-body"></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<script src="app.js"></script>
+</body>
+</html>
