@@ -2562,3 +2562,1522 @@ renderFM27SidePanels = function() {
 
     renderKDAScoreboard();
 };
+// =========================================================================
+// 14. MODULE CHIÊU CUỐI CHIẾN THUẬT FM27 (TỰ ĐỘNG THEO TÌNH HUỐNG + NÚT BẤM HLV)
+// =========================================================================
+const AGENT_ULT_NAMES = {
+    "Jett": "Blade Storm", "Raze": "Showstopper", "Neon": "Overdrive", "Phoenix": "Run It Back",
+    "Reyna": "Empress", "Yoru": "Dimensional Drift", "Iso": "Kill Contract", "Waylay": "Convergent Paths", "Hush": "Suspension",
+    "Sova": "Hunter's Fury", "Breach": "Rolling Thunder", "Skye": "Seekers", "KAY/O": "NULL/cmd",
+    "Fade": "Nightfall", "Gekko": "Thrash", "Tejo": "Armageddon",
+    "Omen": "From the Shadows", "Viper": "Viper's Pit", "Brimstone": "Orbital Strike",
+    "Astra": "Cosmic Divide", "Harbor": "Reckoning", "Clove": "Not Dead Yet", "Miks": "Bassquake",
+    "Sage": "Resurrection", "Cypher": "Neural Theft", "Killjoy": "Lockdown",
+    "Chamber": "Tour De Force", "Deadlock": "Annihilation", "Vyse": "Steel Garden", "Veto": "Evolution"
+};
+
+function playUltimateSFX() {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [261.63, 329.63, 392.00, 523.25].forEach((freq, i) => {
+        const osc = ctx.createOscillator(), g = ctx.createGain();
+        osc.type = i === 0 ? "sawtooth" : "triangle";
+        osc.frequency.setValueAtTime(freq, now + i * 0.04);
+        osc.frequency.exponentialRampToValueAtTime(freq * 1.06, now + 0.75);
+        g.gain.setValueAtTime(0.09, now + i * 0.04);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.8);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now + i * 0.04); osc.stop(now + 0.82);
+    });
+}
+
+// Hàm thực thi hiệu ứng thật của Ultimate lên Sa bàn 2D (tùy theo Hệ Đặc Vụ & Chiêu thức!)
+function executeAgentUltimate(m, caster, isOurTeam, manualTrigger = false) {
+    if (!m || !caster || !caster.alive || caster.ultPoints < caster.ultMax) return false;
+    if (m.phase !== "ACTION" && m.phase !== "POSTPLANT") {
+        if (manualTrigger) alert("Chỉ có thể kích hoạt Ultimate khi đã hạ rào bước vào giao tranh!");
+        return false;
+    }
+
+    const graph = getMapGraph(m.pickedMap);
+    const siteKey = graph.sites[m.targetSite] || Object.values(graph.sites)[0];
+    const sitePt = graph.nodes[siteKey] || { x: caster.nx, y: caster.ny };
+    const allies = isOurTeam ? m.playersState : m.oppPlayersState;
+    const enemies = isOurTeam ? m.oppPlayersState : m.playersState;
+    const ultTitle = AGENT_ULT_NAMES[caster.agent] || "Ultimate";
+
+    // Trừ điểm Ultimate & gắn hào quang đang bật Ult
+    caster.ultPoints = 0;
+    caster.ultActiveTimer = 11.0;
+    caster.combatScoreTotal = (caster.combatScoreTotal || 0) + 45;
+    playUltimateSFX();
+
+    const sideSign = isOurTeam ? 1 : -1;
+    let effectDesc = "";
+
+    // 1. ĐẶC BIỆT: SAGE HỒI SINH ĐỒNG ĐỘI ĐÃ NGÃ XUỐNG (RESURRECTION)!
+    if (caster.agent === "Sage") {
+        const fallen = allies.find(a => !a.alive);
+        if (fallen) {
+            fallen.alive = true;
+            fallen.hp = 100;
+            fallen.armor = 0;
+            fallen.nx = Math.max(0.08, Math.min(0.92, caster.nx + 0.018));
+            fallen.ny = Math.max(0.08, Math.min(0.92, caster.ny + 0.018));
+            fallen.behaviorTag = "✨ REVIVED!";
+            m.activeUtilities.push({ type: "ULT_PULSE", x: fallen.nx, y: fallen.ny, r: 44, ttl: 2.5, maxTtl: 2.5, col: "#00f0ff", label: "RESURRECTION" });
+            effectDesc = `hồi sinh <strong>${fallen.ign}</strong> trở lại chiến trường với 100 HP!`;
+        } else {
+            m.liveAdvantage += 3.0 * sideSign;
+            effectDesc = `dựng tường băng bọc lót toàn đội tại ${m.targetSite}!`;
+        }
+    }
+    // 2. INITIATOR (Breach, Fade, KAY/O, Sova, Skye, Gekko, Tejo): Sóng chấn động làm choáng & lộ diện sạch Fog of War tại Site!
+    else if (caster.role === "Initiator") {
+        m.activeUtilities.push({
+            type: "ULT_ZONE", x: sitePt.x, y: sitePt.y, r: 68, ttl: 5.5, maxTtl: 5.5,
+            col: isOurTeam ? "rgba(229, 184, 75, 0.22)" : "rgba(255, 70, 85, 0.22)",
+            border: isOurTeam ? "#e5b84b" : "#ff4655", label: ultTitle.toUpperCase()
+        });
+        let hitCount = 0;
+        enemies.forEach((e, idx) => {
+            if (e.alive && Math.hypot(e.nx - sitePt.x, e.ny - sitePt.y) < 0.19) {
+                e.flashedTimer = 3.0; // Choáng / Câm lặng 3 giây!
+                e.isSpotted = true;
+                if (isOurTeam) m.enemyGhosts[idx] = { nx: e.nx, ny: e.ny, age: 0, code: e.agentCode };
+                hitCount++;
+            }
+        });
+        m.liveAdvantage += 3.6 * sideSign;
+        effectDesc = `quét sạch <strong>${m.targetSite}</strong>${hitCount > 0 ? `, làm choáng & lộ vị trí <strong>${hitCount} kẻ địch</strong>` : ' mở toang đường vào Site'}!`;
+    }
+    // 3. SENTINEL (Killjoy Lockdown, Vyse, Deadlock, Veto, Cypher, Chamber): Khóa cứng Site ép địch phải tháo chạy (Fall Back) hoặc rút súng vàng!
+    else if (caster.role === "Sentinel") {
+        if (caster.agent === "Chamber") {
+            caster._preUltGun = caster.weapon;
+            caster.weapon = "Operator"; // Tour De Force!
+            m.liveAdvantage += 3.8 * sideSign;
+            effectDesc = `rút súng bắn tỉa vàng <strong>Tour De Force</strong> kê chặt đường vào!`;
+        } else if (caster.agent === "Cypher") {
+            enemies.forEach((e, idx) => {
+                if (e.alive) {
+                    e.isSpotted = true;
+                    if (isOurTeam) m.enemyGhosts[idx] = { nx: e.nx, ny: e.ny, age: 0, code: e.agentCode };
+                }
+            });
+            m.liveAdvantage += 3.0 * sideSign;
+            effectDesc = `hack bản đồ làm <strong>lộ toàn bộ vị trí đối phương</strong> xuyên sương mù!`;
+        } else {
+            // Killjoy Lockdown / Vyse Steel Garden: Dựng vòm khóa Site bán kính cực rộng ép kẻ địch phải chạy trốn khỏi Site!
+            m.activeUtilities.push({
+                type: "ULT_ZONE", x: sitePt.x, y: sitePt.y, r: 74, ttl: 8.0, maxTtl: 8.0,
+                col: isOurTeam ? "rgba(0, 240, 255, 0.16)" : "rgba(255, 70, 85, 0.18)",
+                border: isOurTeam ? "#00f0ff" : "#ff4655", label: ultTitle.toUpperCase()
+            });
+            enemies.forEach(e => {
+                if (e.alive && Math.hypot(e.nx - sitePt.x, e.ny - sitePt.y) < 0.18) {
+                    triggerTacticalFallBack(e, m, !isOurTeam);
+                }
+            });
+            m.liveAdvantage += 3.8 * sideSign;
+            effectDesc = `dựng vòm khóa cứng <strong>${m.targetSite}</strong>, ép đối phương phải tháo chạy khỏi khu vực!`;
+        }
+    }
+    // 4. CONTROLLER (Viper's Pit, Brimstone Orbital Strike, Astra, Harbor, Omen, Clove, Miks): Kiểm soát không gian & đốt máu Site!
+    else if (caster.role === "Controller") {
+        m.activeUtilities.push({
+            type: "ULT_ZONE", x: sitePt.x, y: sitePt.y, r: 54, ttl: 10.0, maxTtl: 10.0,
+            col: caster.agent === "Viper" ? "rgba(46, 204, 113, 0.30)" : "rgba(155, 89, 182, 0.28)",
+            border: caster.agent === "Viper" ? "#2ecc71" : "#a55eea", label: ultTitle.toUpperCase()
+        });
+        if (caster.agent === "Brimstone") {
+            enemies.forEach(e => {
+                if (e.alive && Math.hypot(e.nx - sitePt.x, e.ny - sitePt.y) < 0.11) {
+                    e.hp = Math.max(12, e.hp - 55);
+                    triggerTacticalFallBack(e, m, !isOurTeam);
+                }
+            });
+        }
+        m.liveAdvantage += 3.5 * sideSign;
+        effectDesc = `phủ chiêu cuối kiểm soát hoàn toàn không gian tại <strong>${m.targetSite}</strong>!`;
+    }
+    // 5. DUELIST (Jett, Raze, Neon, Reyna, Yoru, Iso, Phoenix, Waylay, Hush): Cường hóa hỏa lực Entry (Eco vẫn có súng mạnh ngang Vandal!)
+    else {
+        if (["Classic", "Ghost", "Sheriff", "Spectre"].includes(caster.weapon)) {
+            caster._preUltGun = caster.weapon;
+            caster.weapon = "Vandal"; // Mô phỏng sát thương chuẩn của Blade Storm / Showstopper / Overdrive!
+        }
+        caster.behaviorTag = `⚡ ${ultTitle.toUpperCase()}`;
+        m.activeUtilities.push({ type: "ULT_PULSE", x: caster.nx, y: caster.ny, r: 46, ttl: 2.2, maxTtl: 2.2, col: "#e5b84b", label: ultTitle.toUpperCase() });
+        m.liveAdvantage += 4.0 * sideSign;
+        effectDesc = `kích hoạt trạng thái săn mạng, tăng mạnh tốc độ mở góc và sát thương kết liễu!`;
+    }
+
+    const prefix = manualTrigger ? "🎯 <strong>HLV LỆNH ULT!</strong>" : "⚡ <strong>ULTIMATE!</strong>";
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ${prefix} <strong>${caster.ign} (${caster.agent})</strong> tung chiêu cuối <strong style="color:var(--val-gold);">"${ultTitle}"</strong> — ${effectDesc}`, isOurTeam ? 'log-kill-us' : 'log-kill-them');
+    setAssManAdvice(`⚡ ${caster.ign} vừa kích hoạt "${ultTitle}"! Thế trận tại ${m.targetSite} đang nghiêng mạnh!`);
+
+    updateScorebugClock(`ULTIMATE!`, m.clockSec, m.spikePlanted, `${caster.ign.toUpperCase()} • ${ultTitle.toUpperCase()}`, !isOurTeam);
+    updateTelemetryUI(m);
+    renderFM27SidePanels();
+    return true;
+}
+
+// Cho phép HLV bấm trực tiếp vào chữ [⚡ BẬT ULT] trên thẻ tuyển thủ bên trái để tung chiêu ngay theo ý đồ!
+function coachManualCastUlt(playerIdx, event) {
+    if (event) event.stopPropagation();
+    const m = state?.match;
+    if (!m) return;
+    executeAgentUltimate(m, m.playersState[playerIdx], true, true);
+}
+
+// Bọc hàm onFM27SecondTick để AI tự động đánh giá tình huống tung Ultimate thông minh (Execute, Retake, Clutch, Sage Revive, Jett Eco Knives)
+const _ultOrigSecondTick = onFM27SecondTick;
+onFM27SecondTick = function(m, graph) {
+    if (m && (m.phase === "ACTION" || m.phase === "POSTPLANT") && !m.savingMode) {
+        // Đếm ngược thời gian hiệu lực hào quang Ultimate trên người tuyển thủ
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            if (p.ultActiveTimer > 0) {
+                p.ultActiveTimer = Math.max(0, p.ultActiveTimer - 1);
+                if (p.ultActiveTimer === 0 && p._preUltGun) {
+                    p.weapon = p._preUltGun;
+                    p._preUltGun = null;
+                }
+            }
+        });
+
+        // Kiểm tra điều kiện chiến thuật tự động bật Ultimate (Mỗi đội tối đa bật 1-2 Ult thông minh mỗi hiệp, không xả phí lúc 5v1!)
+        const trySmartAutoUlt = (teamList, enemyList, isUs) => {
+            const aliveAllies = teamList.filter(p => p.alive);
+            const aliveFoes = enemyList.filter(p => p.alive);
+            if (aliveAllies.length === 0 || aliveFoes.length === 0) return;
+            // Không phí Ultimate khi đang áp đảo quân số (ví dụ 5v1 hoặc 4v1)
+            if (aliveAllies.length - aliveFoes.length >= 3) return;
+
+            const readyCasters = aliveAllies.filter(p => p.ultPoints >= p.ultMax);
+            if (readyCasters.length === 0) return;
+
+            for (const c of readyCasters) {
+                // 1. Sage thấy có đồng đội vừa chết và thế trận vẫn còn cứu được -> Hồi sinh ngay!
+                if (c.agent === "Sage" && teamList.some(a => !a.alive) && aliveFoes.length >= 2) {
+                    if (executeAgentUltimate(m, c, isUs, false)) break;
+                }
+                // 2. Duelist / Chamber cầm súng Eco (Classic/Ghost/Sheriff) đầu hiệp -> Rút ngay Dao Jett / Súng Chamber ở giây 88!
+                if ((c.role === "Duelist" || c.agent === "Chamber") && ["Classic", "Ghost", "Sheriff"].includes(c.weapon) && m.clockSec <= 90) {
+                    if (executeAgentUltimate(m, c, isUs, false)) break;
+                }
+                // 3. Thời điểm vàng: Chuẩn bị ập vào Site (UTILITY_PREP / ENTRY_GO) HOẶC Post-Plant Retake / Giữ bom căng thẳng!
+                const isExecuteMoment = (m.execPhaseState === "UTILITY_PREP" || m.execPhaseState === "ENTRY_GO") && m.clockSec <= 76;
+                const isPostPlantCrunch = m.spikePlanted && m.clockSec <= 38;
+                const isClutchSituation = aliveAllies.length <= 2 && aliveFoes.length >= 2;
+
+                if ((isExecuteMoment || isPostPlantCrunch || isClutchSituation) && Math.random() < 0.42) {
+                    if (executeAgentUltimate(m, c, isUs, false)) break;
+                }
+            }
+        };
+
+        trySmartAutoUlt(m.playersState, m.oppPlayersState, true);
+        trySmartAutoUlt(m.oppPlayersState, m.playersState, false);
+    }
+
+    _ultOrigSecondTick(m, graph);
+};
+
+// Bọc hàm drawPureFM27Board để vẽ Vòm Ultimate (Lockdown / Viper's Pit / Rolling Thunder) & Hào quang Vàng quanh người đang bật Ult!
+const _ultOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    _ultOrigDrawBoard(m);
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // 1. Vẽ vùng tác dụng của Ultimate trên Sa bàn 2D
+    m.activeUtilities.forEach(u => {
+        if (u.type === "ULT_ZONE") {
+            const cx = u.x * W, cy = u.y * H;
+            const pulse = 1 + Math.sin(performance.now() * 0.007) * 0.04;
+            ctx.save();
+            ctx.beginPath(); ctx.arc(cx, cy, u.r * pulse, 0, Math.PI * 2);
+            ctx.fillStyle = u.col; ctx.fill();
+            ctx.setLineDash([6, 4]);
+            ctx.strokeStyle = u.border; ctx.lineWidth = 2.6; ctx.stroke();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "900 10px Segoe UI";
+            ctx.textAlign = "center";
+            ctx.fillText(`⚡ ${u.label} (${Math.ceil(u.ttl)}s)`, cx, cy - u.r - 5);
+            ctx.restore();
+        } else if (u.type === "ULT_PULSE") {
+            const prog = 1 - (u.ttl / u.maxTtl);
+            ctx.save();
+            ctx.beginPath(); ctx.arc(u.x * W, u.y * H, u.r * (0.4 + prog * 0.9), 0, Math.PI * 2);
+            ctx.strokeStyle = u.col; ctx.lineWidth = 3 * (1 - prog); ctx.stroke();
+            ctx.restore();
+        }
+    });
+
+    // 2. Vẽ vòng hào quang vàng rực xoay quanh nút tròn của tuyển thủ đang trong trạng thái Ultimate!
+    const drawActiveUltAura = (p, isUs) => {
+        if (!p.alive || !(p.ultActiveTimer > 0)) return;
+        if (!isUs && fogOfWarEnabled && !p.isSpotted) return;
+        const px = p.nx * W, py = p.ny * H;
+        ctx.save();
+        ctx.strokeStyle = "#e5b84b";
+        ctx.lineWidth = 2.4;
+        ctx.shadowColor = "#e5b84b";
+        ctx.shadowBlur = 12;
+        ctx.beginPath();
+        ctx.arc(px, py, 16.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    };
+    m.playersState.forEach(p => drawActiveUltAura(p, true));
+    m.oppPlayersState.forEach(p => drawActiveUltAura(p, false));
+};
+
+// Nâng cấp nút `★ ULT` bên cột thẻ tuyển thủ đội bạn thành nút bấm `[⚡ BẬT ULT]` tương tác trực tiếp!
+const _ultOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _ultOrigRenderPanels();
+    const m = state?.match;
+    if (!m) return;
+
+    const cards = document.querySelectorAll('#fm-our-player-cards .vct-hp-card');
+    m.playersState.forEach((p, idx) => {
+        const card = cards[idx];
+        if (!card) return;
+        const ultSpan = card.querySelector('.vhp-ult');
+        if (ultSpan && p.alive && p.ultPoints >= p.ultMax) {
+            ultSpan.innerHTML = `<button class="btn-cast-ult" onclick="coachManualCastUlt(${idx}, event)" title="Bấm để ra lệnh cho ${p.ign} tung Ultimate ngay lập tức!">⚡ BẬT ULT</button>`;
+        } else if (ultSpan && p.alive && p.ultActiveTimer > 0) {
+            ultSpan.innerHTML = `<span style="color:var(--val-gold); font-weight:900;">🔥 ĐANG ULT (${Math.ceil(p.ultActiveTimer)}s)</span>`;
+        }
+    });
+};
+// =========================================================================
+// 15. TRUE VALORANT ECONOMY ENGINE (100% RIOT CREDITS RULES, CARRYOVER, LOOTING & DROP)
+// =========================================================================
+
+// Giá vũ khí, giáp & kỹ năng chuẩn cửa hàng VALORANT
+const TRUE_WEAPON_CATALOG = [
+    { name: "Classic",  cost: 0,    power: 0.8, tier: 0 },
+    { name: "Ghost",    cost: 500,  power: 1.8, tier: 1 },
+    { name: "Sheriff",  cost: 800,  power: 2.6, tier: 2 },
+    { name: "Spectre",  cost: 1600, power: 3.8, tier: 3 },
+    { name: "Bulldog",  cost: 2050, power: 5.0, tier: 4 },
+    { name: "Guardian", cost: 2250, power: 5.8, tier: 4.5 },
+    { name: "Phantom",  cost: 2900, power: 7.4, tier: 5 },
+    { name: "Vandal",   cost: 2900, power: 7.5, tier: 5 },
+    { name: "Operator", cost: 4700, power: 8.8, tier: 6 }
+];
+
+// Đồng bộ thêm khẩu Guardian vào danh sách cửa hàng chung nếu chưa có
+if (!WEAPON_SHOP.some(w => w.name === "Guardian")) {
+    WEAPON_SHOP.splice(5, 0, { name: "Guardian", cost: 2250, power: 5.8 });
+}
+
+function getWeaponInfo(wName) {
+    return TRUE_WEAPON_CATALOG.find(w => w.name === wName) || TRUE_WEAPON_CATALOG[0];
+}
+
+// Tính số tiền tối thiểu chắc chắn có ở hiệp tiếp theo (Min Next Round giống góc phải Buy Menu trong game!)
+function calcNextRoundMinCreds(currentCreds, lossStreakCount) {
+    // Nếu hiệp này thua, chuỗi thua sẽ tăng thêm 1 (tối đa mốc 3 = +2900)
+    const nextLossTier = Math.min(2, lossStreakCount); // 0 -> 1900 | 1 -> 2400 | 2 -> 2900
+    const minLossBonus = 1900 + nextLossTier * 500;
+    return Math.min(9000, currentCreds + minLossBonus);
+}
+
+// 1. GHI NHẬN TIỀN THƯỞNG NÓNG TRONG HIỆP: +$200 MỖI MẠNG HẠ GỤC & +$300 CHO CẢ ĐỘI KHI ĐẶT SPIKE!
+const _econOrigSkirmish = resolveTacticalSkirmishBurst;
+resolveTacticalSkirmishBurst = function(m, graph, walkable, ourP, oppP, preAimDelta) {
+    const prevUsKills = ourP.kills;
+    const prevOppKills = oppP.kills;
+
+    _econOrigSkirmish(m, graph, walkable, ourP, oppP, preAimDelta);
+
+    // Thưởng nóng +$200 Kill Reward chuẩn VALORANT ngay lập tức!
+    if (ourP.kills > prevUsKills) {
+        ourP.creds = Math.min(9000, ourP.creds + 200);
+        // Lưu khẩu súng của người vừa chết xuống mặt đất để cuối hiệp ai cầm súng yếu có thể nhặt!
+        if (!m.droppedWeapons) m.droppedWeapons = [];
+        if (getWeaponInfo(oppP.weapon).tier >= 3) m.droppedWeapons.push(oppP.weapon);
+        renderFM27SidePanels();
+    } else if (oppP.kills > prevOppKills) {
+        oppP.creds = Math.min(9000, (oppP.creds || 0) + 200);
+        if (!m.droppedWeapons) m.droppedWeapons = [];
+        if (getWeaponInfo(ourP.weapon).tier >= 3) m.droppedWeapons.push(ourP.weapon);
+        renderFM27SidePanels();
+    }
+};
+
+const _econOrigSecondTick = onFM27SecondTick;
+onFM27SecondTick = function(m, graph) {
+    const wasPlanted = m ? m.spikePlanted : false;
+    _econOrigSecondTick(m, graph);
+
+    // Ngay khoảnh khắc Đặt Spike hoàn tất (4s): Toàn bộ 5 thành viên phe Tấn Công được cộng nóng +$300 Spike Plant Bonus!
+    if (m && !wasPlanted && m.spikePlanted) {
+        const atkTeam = m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState;
+        atkTeam.forEach(p => { p.creds = Math.min(9000, (p.creds || 0) + 300); });
+        addLog(`💰 <strong>SPIKE PLANT BONUS:</strong> Toàn bộ 5 thành viên phe Tấn Công nhận nóng <strong>+$300 Creds</strong>!`, 'log-sys');
+        renderFM27SidePanels();
+    }
+};
+
+// 2. XỬ LÝ DÒNG TIỀN CUỐI HIỆP CHUẨN 100% LUẬT RIOT GAMES (GIỮ SÚNG SỐNG SÓT, NHẶT SÚNG RƠI & PHẠT SAVE $1,000)
+concludeRoundFM27 = function(weWin, reason) {
+    const m = state.match;
+    m.phase = "ENDROUND";
+    enableMidRoundButtons(false);
+    setProgressBar(0, false);
+
+    // Cơ chế Nhặt Súng Rơi Cuối Hiệp (Post-Round Weapon Looting): Người sống sót tự động nhặt Vandal/Phantom/Operator dưới đất!
+    const lootGroundWeapons = (survivors) => {
+        if (!m.droppedWeapons || m.droppedWeapons.length === 0) return;
+        m.droppedWeapons.sort((a, b) => getWeaponInfo(b).tier - getWeaponInfo(a).tier);
+
+        survivors.filter(p => p.alive).forEach(p => {
+            if (m.droppedWeapons.length === 0) return;
+            const curTier = getWeaponInfo(p.weapon).tier;
+            const bestDrop = m.droppedWeapons[0];
+            if (getWeaponInfo(bestDrop).tier > curTier) {
+                const oldW = p.weapon;
+                p.weapon = m.droppedWeapons.shift();
+                if (curTier >= 3) m.droppedWeapons.push(oldW);
+                if (m.playersState.includes(p)) {
+                    addLog(`🎒 <strong>LOOT WEAPON:</strong> <strong>${p.ign}</strong> nhặt được khẩu <strong>${p.weapon}</strong> dưới đất mang sang hiệp sau!`, 'log-info');
+                }
+            }
+        });
+    };
+
+    lootGroundWeapons(m.playersState);
+    lootGroundWeapons(m.oppPlayersState);
+
+    // Đánh dấu người sống sót giữ nguyên súng & giáp còn lại sang hiệp sau, người chết mất sạch về Classic + 0 Giáp!
+    const processSurvivalLoadout = (teamList) => {
+        teamList.forEach(p => {
+            if (p.alive) {
+                p.keptWeaponFromPrev = true; // Sống sót -> Giữ nguyên súng & số giáp còn lại!
+            } else {
+                p.keptWeaponFromPrev = false;
+                p.weapon = "Classic";
+                p.armor = 0;
+            }
+        });
+    };
+    processSurvivalLoadout(m.playersState);
+    processSurvivalLoadout(m.oppPlayersState);
+
+    // TÍNH DÒNG TIỀN THẮNG / CHUỖI THUA / PHẠT SAVE $1,000 CHUẨN VALORANT:
+    if (weWin) {
+        m.scoreUs++;
+        const theirLossTier = m.lossStreakThem; // 0 -> 1900, 1 -> 2400, 2 -> 2900
+        const theirLossPay = 1900 + Math.min(2, theirLossTier) * 500;
+
+        // Cập nhật chuỗi thua cho hiệp kế tiếp
+        m.lossStreakUs = 0;
+        m.lossStreakThem = Math.min(2, m.lossStreakThem + 1);
+
+        // Đội ta thắng: Tất cả 5 người nhận đều +$3,000
+        m.playersState.forEach(p => { p.creds = Math.min(9000, p.creds + 3000); });
+
+        // Đội địch thua: Ai chết nhận đủ Loss Bonus ($1,900/$2,400/$2,900), ai sống sót Save súng CHỈ NHẬN ĐÚNG +$1,000!
+        m.oppPlayersState.forEach(op => {
+            const payout = op.keptWeaponFromPrev ? 1000 : theirLossPay;
+            op.creds = Math.min(9000, (op.creds || 0) + payout);
+        });
+        m.oppCredsAvg = Math.round(m.oppPlayersState.reduce((a, b) => a + b.creds, 0) / 5);
+
+        updateScorebugClock(`END R${m.round}`, 0, false, `${state.myTeamTag} THẮNG HIỆP`, false);
+        addLog(`✅ <strong>R${m.round} THẮNG (${m.scoreUs}-${m.scoreThem}):</strong> ${reason} <span class="econ-breakdown-pill">Thắng hiệp: +$3,000</span>`, 'log-win');
+    } else {
+        m.scoreThem++;
+        const ourLossTier = m.lossStreakUs; // 0 -> 1900, 1 -> 2400, 2 -> 2900
+        const ourLossPay = 1900 + Math.min(2, ourLossTier) * 500;
+        const streakLabel = ourLossTier === 0 ? "Thua đầu" : (ourLossTier === 1 ? "Chuỗi thua 2" : "Chuỗi thua 3+ Max");
+
+        m.lossStreakThem = 0;
+        m.lossStreakUs = Math.min(2, m.lossStreakUs + 1);
+
+        // Đội ta thua: Người chết nhận đủ tiền chuỗi thua; Người còn sống (Save súng) bị phạt luật Riot chỉ nhận đúng +$1,000!
+        let savedNames = [];
+        m.playersState.forEach(p => {
+            if (p.keptWeaponFromPrev) {
+                p.creds = Math.min(9000, p.creds + 1000);
+                savedNames.push(`${p.ign} (${p.weapon})`);
+            } else {
+                p.creds = Math.min(9000, p.creds + ourLossPay);
+            }
+        });
+
+        // Đội địch thắng: Tất cả 5 người nhận +$3,000
+        m.oppPlayersState.forEach(op => { op.creds = Math.min(9000, (op.creds || 0) + 3000); });
+        m.oppCredsAvg = Math.round(m.oppPlayersState.reduce((a, b) => a + b.creds, 0) / 5);
+
+        const saveMsg = savedNames.length > 0
+            ? ` • 🛡️ <em>Save súng (+$1,000): ${savedNames.join(', ')}</em>`
+            : '';
+        updateScorebugClock(`END R${m.round}`, 0, false, `${m.opponent.tag} THẮNG HIỆP`, true);
+        addLog(`❌ <strong>R${m.round} THUA (${m.scoreUs}-${m.scoreThem}):</strong> ${reason} <span class="econ-breakdown-pill">${streakLabel}: +$${ourLossPay.toLocaleString()}</span>${saveMsg}`, 'log-loss');
+    }
+
+    m.droppedWeapons = [];
+    renderFM27SidePanels();
+
+    m.round++;
+    if (!checkBo3SeriesCompletion()) {
+        const btn = document.getElementById('btn-start-round');
+        btn.disabled = false;
+        btn.innerText = `Sang Buy Phase Round ${m.round}`;
+    }
+};
+
+// 3. MUA SẮM THÔNG MINH ĐẦU HIỆP: TÔN TRỌNG SÚNG ĐÃ SAVE, TRỪ TIỀN KỸ NĂNG ($200-$600), MUA GIÁP & ĐỒNG ĐỘI MUA HỘ (DROP)!
+startBuyPhaseFM27 = function() {
+    const m = state.match;
+
+    // Reset toàn bộ tiền & súng ở Hiệp 1, Hiệp 13 (Đổi bên Half-time = $800) và Hiệp 25+ (Overtime = $5,000)
+    if (m.round === 1 || m.round === 13) {
+        if (m.round === 13) {
+            m.ourSide = m.ourSide === "ATTACKER" ? "DEFENDER" : "ATTACKER";
+            addLog(`🔄 <strong>HALF-TIME (${m.scoreUs}-${m.scoreThem}) — ĐỔI BÊN SANG ${m.ourSide}!</strong> Toàn bộ Súng, Giáp & Tiền reset về <strong>$800 Creds</strong>.`, 'log-sys');
+        }
+        m.lossStreakUs = 0; m.lossStreakThem = 0;
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            p.creds = 800; p.weapon = "Classic"; p.armor = 0; p.keptWeaponFromPrev = false;
+        });
+        m.oppCredsAvg = 800;
+    } else if (m.round >= 25) {
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            p.creds = 5000; p.weapon = "Classic"; p.armor = 0; p.keptWeaponFromPrev = false;
+        });
+        m.oppCredsAvg = 5000;
+    }
+
+    // Lưu snapshot đầu Buy Phase cho từng tuyển thủ để có thể Bán lại (Sell / Refund 100%) như cửa hàng thật trong game!
+    m.playersState.forEach(p => {
+        p.alive = true; p.hp = 100;
+        p.fireCooldown = 0; p.retreatTimer = 0; p.flashedTimer = 0; p.customPinned = false; p.customPreAim = false;
+        p._startRoundCreds = p.creds;
+        p._startRoundWeapon = p.keptWeaponFromPrev ? p.weapon : "Classic";
+        p._startRoundArmor = p.keptWeaponFromPrev ? p.armor : 0;
+    });
+    m.oppPlayersState.forEach(p => {
+        p.alive = true; p.hp = 100;
+        p.fireCooldown = 0; p.retreatTimer = 0; p.flashedTimer = 0; p.isSpotted = false;
+        if (!p.keptWeaponFromPrev) { p.weapon = "Classic"; p.armor = 0; }
+    });
+
+    m.killfeedList = []; m.activeUtilities = []; m.activeTracers = []; m.soundRipples = []; m.utilityArcs = []; m.deadMarkers = []; m.enemyGhosts = {}; m.droppedWeapons = [];
+    m.spikePlanted = false; m.plantingProgress = 0; m.defusingProgress = 0; m.halfDefuse = false;
+    m.tapDefuseDone = false; m.tapDefuseBaitTimer = 0;
+    m.siteAlerted = false; m.firstBloodTaken = false;
+    m.execPhaseState = "DEFAULT_HOLD"; m.utilPrepTimer = 0;
+    m.phase = "BUY"; m.clockSec = 30;
+
+    enableMidRoundButtons(false);
+    setProgressBar(0, false);
+
+    const graph = getMapGraph(m.pickedMap);
+    const sKeys = Object.keys(graph.sites);
+    m.targetSite = sKeys[Math.floor(Math.random() * sKeys.length)];
+    document.getElementById('stat-target').innerText = m.targetSite;
+    document.getElementById('hud-us-side').innerText = m.ourSide === "ATTACKER" ? "ATK" : "DEF";
+    document.getElementById('hud-them-side').innerText = m.ourSide === "ATTACKER" ? "DEF" : "ATK";
+
+    autoEquipTeamWeapons(m);
+    assignTacticalRolesAndPositions("BUY");
+    updateScorebugClock(`BUY R${m.round}`, m.clockSec, false, `BUY PHASE — ROUND ${m.round}`, false);
+    updateTelemetryUI(m);
+    renderFM27SidePanels();
+
+    const btn = document.getElementById('btn-start-round');
+    btn.disabled = false;
+    btn.innerText = `Hạ Rào Triển Khai Round ${m.round}`;
+
+    const nextMinAvg = Math.round(m.playersState.reduce((a, p) => a + calcNextRoundMinCreds(p.creds, m.lossStreakUs), 0) / 5);
+    setAssManAdvice(`💰 Kinh tế R${m.round}: Chuỗi thua hiện tại (${m.lossStreakUs}) • Tiền tối thiểu hiệp sau TB: ¤${nextMinAvg.toLocaleString()}. Ai thiếu tiền có thể bấm [🤝 Xin Súng]!`);
+};
+
+// Thuật toán Mua sắm IGL chuẩn Esports: Hoàn trả 100% trong Buy Phase, giữ súng Save, trừ tiền Kỹ năng + Giáp + Tự động Drop súng cho Duelist!
+autoEquipTeamWeapons = function(m) {
+    const policy = document.getElementById('select-buy').value;
+
+    // Bước 1: Hoàn lại đúng trạng thái đầu Buy Phase trước khi tính toán mua mới
+    m.playersState.forEach(p => {
+        p.creds = p._startRoundCreds ?? p.creds;
+        p.weapon = p._startRoundWeapon ?? "Classic";
+        p.armor = p._startRoundArmor ?? 0;
+        p._utilSpent = 0;
+    });
+
+    const avgTeamCreds = m.playersState.reduce((a, p) => a + p.creds, 0) / 5;
+    const isPistol = (m.round === 1 || m.round === 13);
+    // Quyết định của IGL khi để chế độ "Tự động": Nếu cả đội trung bình >= $3,800 (hoặc có người đã giữ sẵn Rifle) -> Full Buy; Nếu hiệp 2 sau khi thắng Pistol -> Bonus/Anti-Eco Buy; Còn lại nếu thiếu tiền thì Half-Buy sao cho hiệp sau Min >= $3,900!
+    let teamDecision = policy;
+    if (policy === 'auto') {
+        if (isPistol) teamDecision = 'pistol';
+        else if (avgTeamCreds >= 3850 || m.scoreThem === 12 || m.round === 12 || m.round === 24) teamDecision = 'full';
+        else if (m.round === 2 && m.scoreUs === 1) teamDecision = 'anti_eco';
+        else {
+            const canHalfAndFullNext = m.playersState.filter(p => calcNextRoundMinCreds(p.creds - 1800, m.lossStreakUs) >= 3900).length >= 3;
+            teamDecision = canHalfAndFullNext ? 'half' : 'eco';
+        }
+    }
+
+    m.playersState.forEach((ps, idx) => {
+        const curTier = getWeaponInfo(ps.weapon).tier;
+
+        if (isPistol || teamDecision === 'pistol') {
+            // Pistol Round ($800): Duelist mua Ghost ($500) + 1 Kỹ năng ($200) hoặc Reyna/Jett mua Sheriff ($800); Support mua Classic + Giáp nhẹ ($400) + Full Kỹ năng ($400)!
+            if (ps.tacticalDuty === "ENTRY") {
+                ps.weapon = "Ghost"; ps.creds -= 500;
+                ps._utilSpent = Math.min(ps.creds, 200); ps.creds -= ps._utilSpent;
+            } else if (idx === 1 && ps.aim >= 93) {
+                ps.weapon = "Sheriff"; ps.creds -= 800;
+            } else {
+                ps.weapon = "Classic"; ps.armor = 25; ps.creds -= 400;
+                ps._utilSpent = Math.min(ps.creds, 350); ps.creds -= ps._utilSpent;
+            }
+            return;
+        }
+
+        if (teamDecision === 'eco') {
+            // Full Eco: Giữ nguyên súng đang có, chỉ mua thêm 1-2 kỹ năng rẻ nếu dư tiền sao cho hiệp sau chắc chắn >= $3,900
+            if (curTier === 0 && calcNextRoundMinCreds(ps.creds - 500, m.lossStreakUs) >= 4100) {
+                ps.weapon = "Ghost"; ps.creds -= 500;
+            }
+            return;
+        }
+
+        if (teamDecision === 'half' || teamDecision === 'anti_eco') {
+            // Mua nửa tiền (Half-Buy) hoặc Anti-Eco R2: Mua giáp trước, nếu chưa có súng tốt thì lên Spectre / Bulldog / Sheriff nhưng giữ tiền hiệp sau >= $3,900
+            if (ps.armor < 25 && ps.creds >= 400) { ps.armor = 25; ps.creds -= 400; }
+            const utilCost = Math.min(ps.creds, 300); ps.creds -= utilCost; ps._utilSpent = utilCost;
+
+            if (curTier < 3) {
+                if (teamDecision === 'anti_eco' && ps.creds >= 2050) { ps.weapon = "Bulldog"; ps.creds -= 2050; }
+                else if (ps.creds >= 1600 && (teamDecision === 'anti_eco' || calcNextRoundMinCreds(ps.creds - 1600, m.lossStreakUs) >= 3700)) {
+                    ps.weapon = "Spectre"; ps.creds -= 1600;
+                } else if (curTier < 2 && ps.creds >= 800) {
+                    ps.weapon = "Sheriff"; ps.creds -= 800;
+                }
+            }
+            return;
+        }
+
+        // FULL BUY hoặc FORCE BUY:
+        // 1. Ưu tiên nếu đã giữ sẵn Vandal/Phantom/Operator từ hiệp trước (Carryover) -> KHÔNG TỐN $2,900 MUA LẠI SÚNG, chỉ mua bù Giáp Nặng ($1,000) nếu giáp mẻ < 35 và mua đầy Kỹ năng ($400)!
+        if (curTier >= 5) {
+            if (ps.armor < 35 && ps.creds >= 1000) { ps.armor = 50; ps.creds -= 1000; }
+            else if (ps.armor < 25 && ps.creds >= 400) { ps.armor = 25; ps.creds -= 400; }
+            const uCost = Math.min(ps.creds, 400); ps.creds -= uCost; ps._utilSpent = uCost;
+            return;
+        }
+
+        // 2. Nếu chưa có súng hạng nặng: Mua Vandal/Phantom ($2,900) hoặc Operator ($4,700) + Giáp 50 ($1,000) + Kỹ năng ($300-$500)
+        if (idx === 0 && ps.creds >= 6000 && m.ourSide === "DEFENDER") {
+            ps.weapon = "Operator"; ps.creds -= 4700;
+            ps.armor = 50; ps.creds -= 1000;
+        } else if (ps.creds >= 3900) {
+            ps.weapon = idx % 2 === 0 ? "Vandal" : "Phantom"; ps.creds -= 2900;
+            ps.armor = 50; ps.creds -= 1000;
+        } else if (ps.creds >= 3300) {
+            // Đủ Vandal + Giáp nhẹ 25 ($2,900 + $400 = $3,300 - bài mua cực kỳ phổ biến của Pro VCT!)
+            ps.weapon = idx % 2 === 0 ? "Vandal" : "Phantom"; ps.creds -= 2900;
+            ps.armor = 25; ps.creds -= 400;
+        } else if (ps.creds >= 2450) {
+            ps.weapon = ps.creds >= 2650 ? "Guardian" : "Bulldog";
+            ps.creds -= getWeaponInfo(ps.weapon).cost;
+            if (ps.creds >= 400) { ps.armor = 25; ps.creds -= 400; }
+        } else if (ps.creds >= 2000) {
+            ps.weapon = "Spectre"; ps.creds -= 1600;
+            ps.armor = 25; ps.creds -= 400;
+        } else if (ps.creds >= 800) {
+            ps.weapon = "Sheriff"; ps.creds -= 800;
+        }
+
+        const utilSpend = Math.min(ps.creds, 350);
+        ps.creds -= utilSpend;
+        ps._utilSpent = utilSpend;
+    });
+
+    // Bước 3: Tự động Mua Hộ (IGL Auto Weapon Drop) nếu đang Full Buy mà có người thiếu tiền phải cầm súng lục/SMG, trong khi đồng đội còn dư >= $2,900!
+    if (teamDecision === 'full') {
+        m.playersState.forEach((needy, nIdx) => {
+            if (getWeaponInfo(needy.weapon).tier < 5) {
+                const richDonor = m.playersState.find((d, dIdx) => dIdx !== nIdx && d.creds >= 2900);
+                if (richDonor) {
+                    // Hoàn lại khẩu súng tạm mà người nghèo vừa tự mua trước khi nhận Vandal drop!
+                    if (!needy.keptWeaponFromPrev) needy.creds += getWeaponInfo(needy.weapon).cost;
+                    richDonor.creds -= 2900;
+                    needy.weapon = "Vandal";
+                    needy._droppedBy = richDonor.ign;
+                    // Giờ người nghèo đã rảnh tiền tự mua Giáp 50!
+                    if (needy.armor < 50 && needy.creds >= 1000) { needy.armor = 50; needy.creds -= 1000; }
+                    else if (needy.armor < 25 && needy.creds >= 400) { needy.armor = 25; needy.creds -= 400; }
+                }
+            }
+        });
+    }
+};
+
+// Mua súng cho đội Máy cũng tuân thủ đúng tiền cá nhân từng tuyển thủ Máy (không còn đồng phục 5 khẩu y hệt nhau phi lý!)
+const _econOrigLaunchAction = launchActionFM27;
+launchActionFM27 = function() {
+    const m = state.match;
+    const isPistol = (m.round === 1 || m.round === 13);
+
+    // Pre-compute kinh tế thực cho từng người bên đội Máy trước khi gọi hàm gốc
+    const savedOppLoadouts = m.oppPlayersState.map((op, idx) => {
+        const curTier = getWeaponInfo(op.weapon).tier;
+        if (isPistol) {
+            const w = idx === 0 ? "Sheriff" : "Ghost";
+            const c = w === "Sheriff" ? 800 : 500;
+            return { weapon: w, armor: op.creds - c >= 350 ? 25 : 0, creds: Math.max(0, op.creds - c - (op.creds - c >= 350 ? 350 : 0)) };
+        }
+        if (curTier >= 5) {
+            // Máy sống sót giữ nguyên súng, chỉ mua bù giáp
+            const needArm = op.armor < 35 && op.creds >= 1000;
+            return { weapon: op.weapon, armor: needArm ? 50 : op.armor, creds: Math.max(0, op.creds - (needArm ? 1000 : 0) - Math.min(300, op.creds)) };
+        }
+        if (op.creds >= 3900) {
+            const useOp = idx === 0 && op.creds >= 5700 && m.ourSide === "ATTACKER";
+            const gun = useOp ? "Operator" : (idx % 2 === 0 ? "Vandal" : "Phantom");
+            const cost = (useOp ? 4700 : 2900) + 1000;
+            return { weapon: gun, armor: 50, creds: Math.max(0, op.creds - cost - Math.min(300, op.creds - cost)) };
+        }
+        if (op.creds >= 3300) {
+            return { weapon: "Vandal", armor: 25, creds: op.creds - 3300 };
+        }
+        if (op.creds >= 2000 && (m.scoreUs >= 11 || m.oppCredsAvg >= 2600)) {
+            return { weapon: "Spectre", armor: 25, creds: op.creds - 2000 };
+        }
+        if (op.creds >= 1400) {
+            return { weapon: "Sheriff", armor: 0, creds: op.creds - 800 };
+        }
+        return { weapon: op.weapon || "Classic", armor: op.armor || 0, creds: op.creds };
+    });
+
+    _econOrigLaunchAction();
+
+    // Khôi phục đúng túi tiền & súng phân hóa thực tế của 5 tuyển thủ Máy
+    m.oppPlayersState.forEach((op, idx) => {
+        op.weapon = savedOppLoadouts[idx].weapon;
+        op.armor = savedOppLoadouts[idx].armor;
+        op.creds = savedOppLoadouts[idx].creds;
+        op.keptWeaponFromPrev = false;
+    });
+    m.playersState.forEach(p => { p.keptWeaponFromPrev = false; p._droppedBy = null; });
+    m.oppCredsAvg = Math.round(m.oppPlayersState.reduce((a, b) => a + b.creds, 0) / 5);
+    renderFM27SidePanels();
+};
+
+// Cho phép HLV tự bấm đổi súng lẻ (Hoàn trả 100% giá súng vừa mua trong Buy Phase, nhưng súng nhặt/giữ từ hiệp trước thì không bán lấy tiền được - chuẩn luật VALORANT!)
+changeIndividualWeapon = function(idx, wName) {
+    const m = state?.match;
+    if (!m || m.phase !== "BUY") return;
+    const p = m.playersState[idx];
+    const targetInfo = getWeaponInfo(wName);
+    const curInfo = getWeaponInfo(p.weapon);
+
+    // Nếu khẩu súng hiện tại là mới mua trong Buy Phase này (khác với khẩu mang sang từ hiệp trước) -> được Refund 100% tiền!
+    const refundable = (p.weapon !== p._startRoundWeapon && !p._droppedBy) ? curInfo.cost : 0;
+    const availablePool = p.creds + refundable;
+
+    if (wName === p._startRoundWeapon) {
+        p.creds = availablePool;
+        p.weapon = wName;
+        renderFM27SidePanels();
+        return;
+    }
+
+    if (availablePool < targetInfo.cost) {
+        return alert(`${p.ign} chỉ có ¤${availablePool.toLocaleString()} (Súng giữ từ hiệp trước không thể bán lấy tiền), không đủ mua ${wName} ($${targetInfo.cost.toLocaleString()})! Hãy bấm nút [🤝 Xin Súng] nếu có đồng đội giàu!`);
+    }
+    p.creds = availablePool - targetInfo.cost;
+    p.weapon = targetInfo.name;
+    p._droppedBy = null;
+    renderFM27SidePanels();
+};
+
+// Nút [🤝 Xin Súng (Request Drop)]: Đồng đội giàu nhất tự bỏ $2,900 mua Vandal ném sang cho tuyển thủ này!
+function requestTeammateWeaponDrop(receiverIdx, event) {
+    if (event) event.stopPropagation();
+    const m = state?.match;
+    if (!m || m.phase !== "BUY") return;
+    const receiver = m.playersState[receiverIdx];
+
+    // Tìm đồng đội nhiều tiền nhất còn dư >= $2,900
+    const donors = m.playersState
+        .map((p, i) => ({ p, i }))
+        .filter(x => x.i !== receiverIdx && x.p.creds >= 2900)
+        .sort((a, b) => b.p.creds - a.p.creds);
+
+    if (donors.length === 0) {
+        return alert("Không có đồng đội nào đang dư từ ¤2,900 trở lên để mua hộ Vandal!");
+    }
+
+    const donor = donors[0].p;
+    // Hoàn lại tiền khẩu súng rẻ mà người xin vừa tự mua (nếu không phải súng Save từ hiệp trước)
+    if (receiver.weapon !== receiver._startRoundWeapon && !receiver._droppedBy) {
+        receiver.creds += getWeaponInfo(receiver.weapon).cost;
+    }
+
+    donor.creds -= 2900;
+    receiver.weapon = "Vandal";
+    receiver._droppedBy = donor.ign;
+
+    // Dùng tiền vừa tiết kiệm được tự đắp thêm Giáp nếu thiếu
+    if (receiver.armor < 50 && receiver.creds >= 1000) { receiver.armor = 50; receiver.creds -= 1000; }
+    else if (receiver.armor < 25 && receiver.creds >= 400) { receiver.armor = 25; receiver.creds -= 400; }
+
+    addLog(`🤝 <strong>TEAMWORK DROP:</strong> <strong>${donor.ign}</strong> bỏ $2,900 mua hộ khẩu <strong>Vandal</strong> ném cho <strong>${receiver.ign}</strong>!`, 'log-sys');
+    renderFM27SidePanels();
+}
+
+// 4. HIỂN THỊ DÒNG THÔNG TIN DÒNG TIỀN (`Next Min`, `SAVED GUN`, NÚT `🤝 XIN SÚNG`) NGAY TRÊN TỪNG THẺ TUYỂN THỦ!
+const _econOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _econOrigRenderPanels();
+    const m = state?.match;
+    if (!m) return;
+
+    const avgCreds = Math.round(m.playersState.reduce((a, b) => a + b.creds, 0) / 5);
+    const lossNext = 1900 + Math.min(2, m.lossStreakUs) * 500;
+    const hdrCreds = document.getElementById('ui-our-creds');
+    if (hdrCreds) {
+        hdrCreds.innerText = `TB: ¤${avgCreds.toLocaleString()} | Thua nhận: +¤${lossNext.toLocaleString()}`;
+    }
+
+    const cards = document.querySelectorAll('#fm-our-player-cards .vct-hp-card');
+    const someoneCanDrop = m.phase === "BUY" && m.playersState.some(d => d.creds >= 2900);
+
+    m.playersState.forEach((p, idx) => {
+        const card = cards[idx];
+        if (!card) return;
+
+        let econBar = card.querySelector('.econ-sub-bar');
+        if (!econBar) {
+            econBar = document.createElement('div');
+            econBar.className = 'econ-sub-bar';
+            card.appendChild(econBar);
+        }
+
+        const nextMin = calcNextRoundMinCreds(p.creds, m.lossStreakUs);
+        const savedBadge = (m.phase === "BUY" && p.keptWeaponFromPrev && getWeaponInfo(p._startRoundWeapon).tier >= 3)
+            ? `<span class="econ-saved-tag">🛡️ GIỮ ${p._startRoundWeapon.toUpperCase()}</span>`
+            : (p._droppedBy ? `<span class="econ-saved-tag" style="color:var(--val-cyan);">🤝 DROP TỪ ${p._droppedBy.toUpperCase()}</span>` : '');
+
+        const needDropBtn = (m.phase === "BUY" && getWeaponInfo(p.weapon).tier < 5 && someoneCanDrop && p.creds < 2900)
+            ? `<button class="btn-drop-gun" onclick="requestTeammateWeaponDrop(${idx}, event)" title="Nhờ đồng đội dư tiền mua hộ Vandal ($2,900)">🤝 Xin Súng</button>`
+            : '';
+
+        econBar.innerHTML = `
+            <span>Min hiệp sau: <strong style="color:${nextMin >= 3900 ? 'var(--val-teal)' : '#dce4ec'};">¤${nextMin.toLocaleString()}</strong></span>
+            <div style="display:flex; align-items:center; gap:5px;">${savedBadge}${needDropBtn}</div>
+        `;
+    });
+};
+// =========================================================================
+// 16. MODULE CHIỀU SÂU CHIẾN THUẬT (HƯỚNG 2: BẪY SENTINEL | HƯỚNG 3: SỔ TAY PLAYBOOK | HƯỚNG 5: TÂM LÝ & AI ANTI-STRAT)
+// =========================================================================
+
+const PLAYBOOK_STORAGE_KEY = 'vct_fm27_custom_playbook_v1';
+let savedPlaybooks = {};
+try {
+    savedPlaybooks = JSON.parse(localStorage.getItem(PLAYBOOK_STORAGE_KEY)) || {};
+} catch (e) { savedPlaybooks = {}; }
+
+const ADV_TACTICS = {
+    trapPlacementMode: false,
+    maxTrapsPerRound: 2,
+    recordingSlot: null, // 'F1' | 'F2' | 'F3'
+    recordStep: 0,       // 0: Smoke 1, 1: Smoke 2, 2: Flash, 3: Entry Target
+    tempPlay: null
+};
+
+const SENTINEL_TRAP_INFO = {
+    "Cypher":   { name: "Trapwire", color: "#00f0ff", radius: 0.042 },
+    "Killjoy":  { name: "Alarmbot + Nanoswarm", color: "#e5b84b", radius: 0.045 },
+    "Chamber":  { name: "Trademark", color: "#ff9f43", radius: 0.044 },
+    "Vyse":     { name: "Shear + Razorvine", color: "#a55eea", radius: 0.043 },
+    "Deadlock": { name: "Sonic Sensor", color: "#74b9ff", radius: 0.046 },
+    "Veto":     { name: "Interceptor Mine", color: "#00e5b0", radius: 0.044 },
+    "Sage":     { name: "Slow Trap Zone", color: "#81ecec", radius: 0.042 }
+};
+
+function savePlaybooksToDisk() {
+    localStorage.setItem(PLAYBOOK_STORAGE_KEY, JSON.stringify(savedPlaybooks));
+}
+
+function getMapPlaybook(mapName) {
+    const key = (mapName || "Ascent").toLowerCase();
+    if (!savedPlaybooks[key]) {
+        const g = getMapGraph(mapName);
+        const sA = g.nodes[g.sites["Site A"]] || { x: 0.74, y: 0.28 };
+        const sB = g.nodes[g.sites["Site B"]] || { x: 0.26, y: 0.28 };
+        const mid = g.nodes[Object.keys(g.nodes).find(k => g.nodes[k].label.toLowerCase().includes("mid"))] || { x: 0.50, y: 0.45 };
+        // Khởi tạo sẵn 3 bài tủ mẫu chuẩn Meta nếu HLV chưa tự vẽ bài riêng
+        savedPlaybooks[key] = {
+            F1: {
+                title: "A-Exec Chéo Khói",
+                smoke1: { x: Math.max(0.08, sA.x - 0.042), y: Math.max(0.08, sA.y - 0.035) },
+                smoke2: { x: Math.min(0.92, sA.x + 0.040), y: Math.max(0.08, sA.y - 0.025) },
+                flash:  { x: sA.x, y: Math.min(0.90, sA.y + 0.035) },
+                entry:  { x: sA.x, y: sA.y }
+            },
+            F2: {
+                title: "B-Split Phối Hợp",
+                smoke1: { x: Math.max(0.08, sB.x - 0.038), y: Math.max(0.08, sB.y - 0.032) },
+                smoke2: { x: Math.min(0.92, sB.x + 0.042), y: Math.max(0.08, sB.y - 0.028) },
+                flash:  { x: sB.x, y: Math.min(0.90, sB.y + 0.032) },
+                entry:  { x: sB.x, y: sB.y }
+            },
+            F3: {
+                title: "Kiểm Soát Mid Đột Kích",
+                smoke1: { x: mid.x - 0.03, y: Math.max(0.12, mid.y - 0.07) },
+                smoke2: { x: mid.x + 0.03, y: Math.max(0.12, mid.y - 0.07) },
+                flash:  { x: mid.x, y: mid.y - 0.02 },
+                entry:  { x: mid.x, y: Math.max(0.14, mid.y - 0.04) }
+            }
+        };
+    }
+    return savedPlaybooks[key];
+}
+
+// 1. TIÊM GIAO DIỆN NÚT ĐẶT BẪY SENTINEL (HƯỚNG 2) & SỔ TAY BÀI ĐÁNH TỦ F1-F2-F3 (HƯỚNG 3)
+function injectAdvancedTacticalControls() {
+    // Nút Đặt Bẫy Sentinel trên thanh công cụ Sa bàn
+    const viewTools = document.querySelector('.fm-view-tools');
+    if (viewTools && !document.getElementById('btn-place-trap')) {
+        const trapBtn = document.createElement('button');
+        trapBtn.id = 'btn-place-trap';
+        trapBtn.className = 'speed-btn';
+        trapBtn.onclick = () => toggleTrapPlacementMode(trapBtn);
+        trapBtn.innerHTML = '🪤 Đặt Bẫy (2)';
+        trapBtn.title = 'Click để tự đặt Dây bẫy Sentinel trên Sa bàn trong Buy Phase';
+        viewTools.insertBefore(trapBtn, viewTools.firstChild);
+    }
+
+    // Ngăn kéo Sổ tay Bài đánh tủ (Custom Playbook F1 / F2 / F3) bên dưới bảng điều khiển HLV
+    const leftDeskPanel = document.querySelector('.fm-bottom-desk .fm-panel');
+    if (leftDeskPanel && !document.getElementById('fm-playbook-drawer')) {
+        const drawer = document.createElement('div');
+        drawer.id = 'fm-playbook-drawer';
+        drawer.className = 'playbook-drawer';
+        drawer.innerHTML = `
+            <div class="playbook-header">
+                <span>📒 SỔ TAY BÀI ĐÁNH TỦ (SET PLAYS • PHÍM TẮT F1 / F2 / F3)</span>
+                <span id="pb-record-hint" style="color:var(--val-gold); font-weight:700;">Bấm [Sửa] trong Buy Phase để tự chấm Lineup lên Sa bàn</span>
+            </div>
+            <div class="playbook-slots-row" id="playbook-slots-container"></div>
+        `;
+        leftDeskPanel.appendChild(drawer);
+    }
+    renderPlaybookSlotsUI();
+}
+
+function renderPlaybookSlotsUI() {
+    const container = document.getElementById('playbook-slots-container');
+    const m = state?.match;
+    if (!container || !m) return;
+
+    const pb = getMapPlaybook(m.pickedMap);
+    container.innerHTML = ['F1', 'F2', 'F3'].map(slot => {
+        const item = pb[slot];
+        const isRec = ADV_TACTICS.recordingSlot === slot;
+        return `
+            <div class="pb-slot-btn ${item ? 'has-play' : ''} ${isRec ? 'recording' : ''}" onclick="executeCustomSetPlay('${slot}')">
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong style="color:var(--val-cyan);">[${slot}] ${item ? item.title : 'Trống'}</strong>
+                    <span style="font-size:0.62rem; color:var(--val-gold); text-decoration:underline;" onclick="startRecordingSetPlay('${slot}', event)" title="Chấm vị trí 2 Smoke + 1 Flash + 1 Đích Entry mới trên Sa bàn">
+                        ${isRec ? 'Đang chấm...' : '✏️ Sửa'}
+                    </span>
+                </div>
+                <small>${isRec ? getRecordStepText() : 'Click hoặc nhấn ' + slot + ' để tung bài'}</small>
+            </div>
+        `;
+    }).join('');
+
+    // Cập nhật số lượng Bẫy Sentinel còn lại trên nút
+    const trapBtn = document.getElementById('btn-place-trap');
+    if (trapBtn && m.traps) {
+        const ourSentinel = getOurAliveSentinel(m);
+        const placedUs = m.traps.filter(t => t.isUs && !t.destroyed).length;
+        const left = ourSentinel ? Math.max(0, ADV_TACTICS.maxTrapsPerRound - placedUs) : 0;
+        trapBtn.innerHTML = ourSentinel ? `🪤 Đặt Bẫy ${ourSentinel.agent} (${left})` : `🪤 Không có Sentinel`;
+        trapBtn.disabled = !ourSentinel || m.phase !== "BUY";
+    }
+}
+
+function getRecordStepText() {
+    const steps = ["1/4: Click điểm rơi SMOKE 1", "2/4: Click điểm rơi SMOKE 2", "3/4: Click điểm nổ FLASH", "4/4: Click đích ENTRY ập vào"];
+    return steps[ADV_TACTICS.recordStep] || "";
+}
+
+function getOurAliveSentinel(m) {
+    return m.playersState.find(p => p.alive && (p.role === "Sentinel" || SENTINEL_TRAP_INFO[p.agent]));
+}
+
+// 2. XỬ LÝ CLICK TRÊN SA BÀN ĐỂ ĐẶT BẪY SENTINEL (HƯỚNG 2) HOẶC CHẤM LINEUP PLAYBOOK (HƯỚNG 3)
+function bindTrapAndPlaybookCanvasClicks() {
+    const mapCvs = document.getElementById('tactical-map-canvas');
+    if (!mapCvs || mapCvs._advClickBound) return;
+    mapCvs._advClickBound = true;
+
+    mapCvs.addEventListener('click', (e) => {
+        const m = state?.match;
+        if (!m || coachPenActive) return;
+
+        const rect = mapCvs.getBoundingClientRect();
+        const nx = Math.max(0.06, Math.min(0.94, (e.clientX - rect.left) / rect.width));
+        const ny = Math.max(0.06, Math.min(0.94, (e.clientY - rect.top) / rect.height));
+
+        // CHẾ ĐỘ A: ĐANG GHI TỌA ĐỘ LINEUP VÀO SỔ TAY PLAYBOOK (F1/F2/F3)
+        if (ADV_TACTICS.recordingSlot) {
+            const tp = ADV_TACTICS.tempPlay;
+            if (ADV_TACTICS.recordStep === 0) { tp.smoke1 = { x: nx, y: ny }; ADV_TACTICS.recordStep = 1; }
+            else if (ADV_TACTICS.recordStep === 1) { tp.smoke2 = { x: nx, y: ny }; ADV_TACTICS.recordStep = 2; }
+            else if (ADV_TACTICS.recordStep === 2) { tp.flash = { x: nx, y: ny }; ADV_TACTICS.recordStep = 3; }
+            else if (ADV_TACTICS.recordStep === 3) {
+                tp.entry = { x: nx, y: ny };
+                const pb = getMapPlaybook(m.pickedMap);
+                const customName = prompt(`Đặt tên cho bài đánh tủ [${ADV_TACTICS.recordingSlot}] trên ${m.pickedMap}:`, pb[ADV_TACTICS.recordingSlot]?.title || `Bài Tủ ${ADV_TACTICS.recordingSlot}`);
+                tp.title = (customName && customName.trim()) ? customName.trim().slice(0, 20) : `Bài Tủ ${ADV_TACTICS.recordingSlot}`;
+                pb[ADV_TACTICS.recordingSlot] = tp;
+                savePlaybooksToDisk();
+
+                const doneSlot = ADV_TACTICS.recordingSlot;
+                ADV_TACTICS.recordingSlot = null;
+                ADV_TACTICS.tempPlay = null;
+                document.getElementById('pb-record-hint').innerText = `✅ Đã lưu bài [${doneSlot}]! Nhấn phím ${doneSlot} trong trận để tung Lineup.`;
+                setAssManAdvice(`📒 Đã lưu bài đánh "${tp.title}" vào phím [${doneSlot}]. Khi vào hiệp chỉ cần bấm ${doneSlot} để cả đội thực thi!`);
+            }
+            if (ADV_TACTICS.recordingSlot) {
+                document.getElementById('pb-record-hint').innerText = `📍 Đang ghi [${ADV_TACTICS.recordingSlot}] — ${getRecordStepText()}`;
+            }
+            renderPlaybookSlotsUI();
+            return;
+        }
+
+        // CHẾ ĐỘ B: ĐANG ĐẶT DÂY BẪY SENTINEL TRONG BUY PHASE
+        if (ADV_TACTICS.trapPlacementMode && m.phase === "BUY") {
+            const sentinel = getOurAliveSentinel(m);
+            if (!sentinel) {
+                ADV_TACTICS.trapPlacementMode = false;
+                return;
+            }
+            if (!m.traps) m.traps = [];
+            // Rào chắn Buy Phase: Chỉ được đặt bẫy ở phần sân phe mình kiểm soát trước khi hạ rào
+            const validY = m.ourSide === "ATTACKER" ? Math.max(0.50, ny) : Math.min(0.54, ny);
+
+            const myTraps = m.traps.filter(t => t.isUs);
+            if (myTraps.length >= ADV_TACTICS.maxTrapsPerRound) {
+                // Xóa bẫy cũ nhất để đặt lại vị trí mới
+                const firstIdx = m.traps.findIndex(t => t.isUs);
+                if (firstIdx !== -1) m.traps.splice(firstIdx, 1);
+            }
+
+            const info = SENTINEL_TRAP_INFO[sentinel.agent] || SENTINEL_TRAP_INFO["Cypher"];
+            m.traps.push({
+                isUs: true,
+                ownerIgn: sentinel.ign,
+                agent: sentinel.agent,
+                trapName: info.name,
+                color: info.color,
+                radius: info.radius,
+                x: nx,
+                y: validY,
+                triggered: false,
+                destroyed: false
+            });
+
+            setAssManAdvice(`🪤 ${sentinel.ign} đã gài ${info.name} trên hành lang! Kẻ địch đi Lurk dẫm vào sẽ bị trói 1.6s & lộ sáng trên bản đồ.`);
+            renderPlaybookSlotsUI();
+        }
+    });
+}
+
+function toggleTrapPlacementMode(btn) {
+    const m = state?.match;
+    if (!m || m.phase !== "BUY") return;
+    ADV_TACTICS.recordingSlot = null;
+    ADV_TACTICS.trapPlacementMode = !ADV_TACTICS.trapPlacementMode;
+    btn.classList.toggle('trap-mode-active', ADV_TACTICS.trapPlacementMode);
+    if (ADV_TACTICS.trapPlacementMode) {
+        setAssManAdvice(`🪤 CHẾ ĐỘ ĐẶT BẪY: Click chuột trái lên cửa hành lang / đường Mid trong phần sân của bạn để gài tối đa 2 Bẫy Sentinel!`);
+    }
+}
+
+function startRecordingSetPlay(slot, event) {
+    if (event) event.stopPropagation();
+    const m = state?.match;
+    if (!m) return;
+    ADV_TACTICS.trapPlacementMode = false;
+    document.getElementById('btn-place-trap')?.classList.remove('trap-mode-active');
+
+    if (ADV_TACTICS.recordingSlot === slot) {
+        ADV_TACTICS.recordingSlot = null;
+        ADV_TACTICS.tempPlay = null;
+        document.getElementById('pb-record-hint').innerText = 'Đã hủy chế độ ghi bài.';
+    } else {
+        ADV_TACTICS.recordingSlot = slot;
+        ADV_TACTICS.recordStep = 0;
+        ADV_TACTICS.tempPlay = { title: `Bài ${slot}`, smoke1: null, smoke2: null, flash: null, entry: null };
+        document.getElementById('pb-record-hint').innerText = `📍 Đang ghi [${slot}] — ${getRecordStepText()}`;
+        setAssManAdvice(`📒 Đang thiết kế bài tủ [${slot}]: Hãy click lần lượt 4 điểm trên Sa bàn (Smoke 1 -> Smoke 2 -> Pop-Flash -> Đích Entry)!`);
+    }
+    renderPlaybookSlotsUI();
+}
+
+// Thực thi Bài Đánh Tủ F1/F2/F3 ngay trong trận (Hướng 3)!
+function executeCustomSetPlay(slot) {
+    const m = state?.match;
+    if (!m || ADV_TACTICS.recordingSlot) return;
+    if (m.phase !== "ACTION" && m.phase !== "POSTPLANT") {
+        setAssManAdvice(`📒 Bài đánh [${slot}] đã sẵn sàng! Hãy đợi Hạ Rào vào hiệp rồi nhấn phím ${slot} để tung bài.`);
+        return;
+    }
+    if (m._setPlayUsedThisRound) {
+        setAssManAdvice(`⚠️ Đội bạn đã bung hết lượt Lineup bài tủ trong hiệp này rồi!`);
+        return;
+    }
+
+    const pb = getMapPlaybook(m.pickedMap)[slot];
+    if (!pb || !pb.smoke1 || !pb.entry) return;
+
+    m._setPlayUsedThisRound = true;
+    const walkable = getNavGrid(m.pickedMap);
+    const graph = getMapGraph(m.pickedMap);
+    const aliveUs = m.playersState.filter(p => p.alive);
+    if (aliveUs.length === 0) return;
+
+    // Tự động cập nhật Target Site gần với điểm đích Entry nhất
+    let closestSite = m.targetSite, bestD = 99;
+    Object.entries(graph.sites).forEach(([sName, sKey]) => {
+        const nd = graph.nodes[sKey];
+        const d = Math.hypot(nd.x - pb.entry.x, nd.y - pb.entry.y);
+        if (d < bestD) { bestD = d; closestSite = sName; }
+    });
+    m.targetSite = closestSite;
+    document.getElementById('stat-target').innerText = `${closestSite} (${slot})`;
+
+    const controller = aliveUs.find(p => p.role === "Controller") || aliveUs[0];
+    const initiator = aliveUs.find(p => p.role === "Initiator") || aliveUs[0];
+
+    // 1. Ném 2 quả Smoke đúng chính xác từng milimet tọa độ HLV đã chấm!
+    [pb.smoke1, pb.smoke2].forEach(sm => {
+        if (!sm) return;
+        m.utilityArcs.push({ x1: controller.nx, y1: controller.ny, x2: sm.x, y2: sm.y, prog: 0, col: "#00e5b0" });
+        m.activeUtilities.push({ type: "SMOKE", x: sm.x, y: sm.y, r: 22, ttl: 15.5, maxTtl: 15.5, col: "rgba(0, 229, 176, 0.34)", border: "#00e5b0" });
+    });
+
+    // 2. Ném Pop-Flash & Quét Recon làm mù mọi kẻ địch nấp quanh điểm Flash HLV đã chấm!
+    if (pb.flash) {
+        m.utilityArcs.push({ x1: initiator.nx, y1: initiator.ny, x2: pb.flash.x, y2: pb.flash.y, prog: 0, col: "#fff799" });
+        m.activeUtilities.push({ type: "FLASH", x: pb.flash.x, y: pb.flash.y, r: 36, ttl: 1.4, maxTtl: 1.4 });
+        m.activeUtilities.push({ type: "RECON", x: pb.entry.x, y: pb.entry.y, r: 58, ttl: 3.0, maxTtl: 3.0 });
+
+        m.oppPlayersState.forEach((op, eIdx) => {
+            if (op.alive && Math.hypot(op.nx - pb.flash.x, op.ny - pb.flash.y) < 0.13) {
+                op.flashedTimer = 2.4;
+                op.isSpotted = true;
+                m.enemyGhosts[eIdx] = { nx: op.nx, ny: op.ny, age: 0, code: op.agentCode };
+            }
+        });
+    }
+
+    // 3. Điều phối Entry, Trader & Support chạy theo đường A* ép thẳng vào điểm Entry đã chấm (Anchor vẫn giữ sườn!)
+    m.execPhaseState = "ENTRY_GO";
+    m.liveAdvantage += 2.8; // Thưởng cộng hưởng Set-Play chuẩn xác!
+
+    aliveUs.forEach((p, i) => {
+        if (p.tacticalDuty === "ANCHOR") {
+            p.behaviorTag = "WATCH FLANK";
+            return;
+        }
+        const spreadX = Math.max(0.06, Math.min(0.94, pb.entry.x + Math.cos(i * 1.6) * 0.016));
+        const spreadY = Math.max(0.06, Math.min(0.94, pb.entry.y + Math.sin(i * 1.6) * 0.016));
+        p.waypoints = findAStarWaypoints(walkable, p.nx, p.ny, spreadX, spreadY);
+        p.behaviorTag = `📒 ${slot} EXEC`;
+    });
+
+    playBeepSFX(true);
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 📒 <strong>SET PLAY [${slot}]: "${pb.title}"!</strong> Lineup Smoke & Pop-Flash rơi chuẩn từng centimet mở đường đánh vào <strong>${m.targetSite}</strong>!`, 'log-sys');
+    setAssManAdvice(`📒 Đang thực thi bài tủ [${slot}] "${pb.title}"! Entry và Trader đang tràn vào điểm nổ Flash!`);
+    updateTelemetryUI(m);
+    renderFM27SidePanels();
+}
+
+// Hỗ trợ bấm phím tắt F1 / F2 / F3 trực tiếp trên bàn phím!
+window.addEventListener('keydown', (e) => {
+    if (['F1', 'F2', 'F3'].includes(e.key) && document.getElementById('tab-match')?.classList.contains('active')) {
+        if (document.getElementById('sim-section')?.style.display !== 'none') {
+            e.preventDefault();
+            executeCustomSetPlay(e.key);
+        }
+    }
+});
+
+// =========================================================================
+// 3. HƯỚNG 5: HỆ THỐNG TÂM LÝ THỰC CHIẾN (CONFIDENCE / TILT) & AI BẮT BÀI STACK SITE
+// =========================================================================
+function ensurePsychAndTrapState(m) {
+    if (!m) return;
+    if (!m.traps) m.traps = [];
+    if (!m.ourAttackSiteHistory) m.ourAttackSiteHistory = [];
+
+    [...m.playersState, ...m.oppPlayersState].forEach(p => {
+        if (typeof p.confidence !== 'number') p.confidence = 50; // 0..100 (Mặc định 50: Điềm tĩnh)
+        if (typeof p.noKillRoundStreak !== 'number') p.noKillRoundStreak = 0;
+        if (typeof p.trappedTimer !== 'number') p.trappedTimer = 0;
+    });
+}
+
+function getPlayerMentalStatus(p) {
+    if ((p.confidence ?? 50) >= 74) return { code: "HOT", label: "🔥 NÓNG TAY", cls: "mental-hot", aimMod: +4.5 };
+    if ((p.confidence ?? 50) <= 28) return { code: "TILT", label: "😰 TÂM LÝ", cls: "mental-tilt", aimMod: -5.0 };
+    return { code: "CALM", label: "😎 Ổn định", cls: "mental-calm", aimMod: 0 };
+}
+
+// Đầu mỗi Buy Phase: Tự động rải Bẫy Sentinel cho Máy (và đặt giúp cho bạn nếu bạn quên đặt), đồng thời AI phân tích bắt bài Stack Site!
+const _advOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _advOrigStartBuy();
+    const m = state?.match;
+    if (!m) return;
+
+    ensurePsychAndTrapState(m);
+    m.traps = [];
+    m._setPlayUsedThisRound = false;
+    m._aiStackedSite = null;
+    ADV_TACTICS.trapPlacementMode = false;
+    document.getElementById('btn-place-trap')?.classList.remove('trap-mode-active');
+
+    const graph = getMapGraph(m.pickedMap);
+
+    // A. Rải Bẫy Sentinel mặc định thông minh cho cả 2 bên (HLV vẫn có thể click đặt lại theo ý trong Buy Phase!)
+    const autoSetupTeamTraps = (teamList, isUs) => {
+        const sent = teamList.find(p => p.alive && (p.role === "Sentinel" || SENTINEL_TRAP_INFO[p.agent]));
+        if (!sent) return;
+        const info = SENTINEL_TRAP_INFO[sent.agent] || SENTINEL_TRAP_INFO["Cypher"];
+        const teamIsDef = ((m.ourSide === "DEFENDER") === isUs);
+
+        if (teamIsDef) {
+            // Phe Phòng Thủ gài 2 bẫy ở 2 cửa Chokepoint dẫn vào Site A & Site B!
+            const sKeys = Object.keys(graph.sites);
+            sKeys.slice(0, 2).forEach(sName => {
+                const ck = graph.chokes[sName] || graph.sites[sName];
+                const pt = graph.nodes[ck];
+                if (pt) {
+                    m.traps.push({
+                        isUs, ownerIgn: sent.ign, agent: sent.agent, trapName: info.name,
+                        color: info.color, radius: info.radius,
+                        x: pt.x, y: Math.min(0.51, pt.y - 0.02),
+                        triggered: false, destroyed: false
+                    });
+                }
+            });
+        } else {
+            // Phe Tấn Công gài 1 bẫy chống móc lốp (Anti-Flank Trapwire) ở Mid / Sườn sau lưng!
+            const flankNode = Object.values(graph.nodes).find(nd => nd.y > 0.56 && Math.abs(nd.x - 0.5) < 0.22) || { x: 0.50, y: 0.64 };
+            m.traps.push({
+                isUs, ownerIgn: sent.ign, agent: sent.agent, trapName: info.name,
+                color: info.color, radius: info.radius,
+                x: flankNode.x, y: Math.max(0.54, flankNode.y),
+                triggered: false, destroyed: false
+            });
+        }
+    };
+
+    autoSetupTeamTraps(m.playersState, true);
+    autoSetupTeamTraps(m.oppPlayersState, false);
+
+    // B. HƯỚNG 5 — AI ADAPTIVE ANTI-STRAT: Kiểm tra nếu bạn là Attacker và đã đánh lặp lại cùng 1 Site 2 hiệp liên tiếp!
+    if (m.ourSide === "ATTACKER" && m.ourAttackSiteHistory.length >= 2) {
+        const last1 = m.ourAttackSiteHistory[m.ourAttackSiteHistory.length - 1];
+        const last2 = m.ourAttackSiteHistory[m.ourAttackSiteHistory.length - 2];
+        if (last1 && last1 === last2) {
+            m._aiStackedSite = last1;
+            const stackedKey = graph.sites[last1];
+            const chokeKey = graph.chokes[last1] || stackedKey;
+
+            // IGL Máy âm thầm kéo 4 tuyển thủ + dồn toàn bộ Bẫy Sentinel sang Stack cứng ngay tại Site bạn hay đánh!
+            m.oppPlayersState.forEach((op, idx) => {
+                if (idx < 4 && graph.nodes[stackedKey]) {
+                    const holdNode = (idx % 2 === 0) ? graph.nodes[stackedKey] : graph.nodes[chokeKey];
+                    op.nx = holdNode.x + (idx - 1.5) * 0.015;
+                    op.ny = holdNode.y - 0.01;
+                    op.curNode = (idx % 2 === 0) ? stackedKey : chokeKey;
+                    op.behaviorTag = "🧠 ANTI-STRAT STACK";
+                }
+            });
+
+            // Cảnh báo tinh tế từ Trợ lý HLV nếu có tuyển thủ đang bị Tilt hoặc nghi ngờ địch bắt bài
+            const tiltedPlayers = m.playersState.filter(p => p.confidence <= 28).map(p => p.ign);
+            const tiltNote = tiltedPlayers.length > 0 ? ` ⚠️ ${tiltedPlayers.join(', ')} đang bị TÂM LÝ (Tilted) — nên gọi Timeout!` : '';
+            setAssManAdvice(`🧠 TRỢ LÝ CẢNH BÁO: Ta đã đánh ${last1} 2 hiệp liên tiếp, coi chừng IGL ${m.opponent.tag} đọc bài xếp 4 người Stack cứng ở ${last1}!${tiltNote}`);
+        }
+    }
+
+    injectAdvancedTacticalControls();
+};
+
+// Ghi lại Site mà người chơi đã thực tế tấn công cuối mỗi hiệp để AI học thói quen & Cập nhật Tâm lý chuỗi tịt ngòi
+const _advOrigConclude = concludeRoundFM27;
+concludeRoundFM27 = function(weWin, reason) {
+    const m = state?.match;
+    if (m) {
+        ensurePsychAndTrapState(m);
+        if (m.ourSide === "ATTACKER") {
+            m.ourAttackSiteHistory.push(m.targetSite);
+        }
+        m.playersState.forEach(p => {
+            if (p.alive && weWin) p.confidence = Math.min(100, p.confidence + 7);
+            else if (!p.alive && !weWin) p.confidence = Math.max(10, p.confidence - 8);
+        });
+    }
+    _advOrigConclude(weWin, reason);
+};
+
+// Khi HLV gọi Tactical Timeout -> Хóa sạch trạng thái Căng thẳng / Tilted cho toàn bộ 5 tuyển thủ & Reset bộ đếm bắt bài của AI!
+const _advOrigTimeout = callTacticalTimeout;
+callTacticalTimeout = function() {
+    const m = state?.match;
+    const hadTimeouts = m && m.timeoutsLeft > 0;
+    _advOrigTimeout();
+    if (hadTimeouts && m) {
+        ensurePsychAndTrapState(m);
+        m.playersState.forEach(p => {
+            if (p.confidence < 55) p.confidence = 60; // Bình ổn lại tinh thần cho học trò đang cóng tay!
+        });
+        m.ourAttackSiteHistory = []; // Xóa dấu vết bài cũ khiến AI không bắt bài được nữa
+        m._aiStackedSite = null;
+        setAssManAdvice(`⏸️ TIMEOUT HIỆU QUẢ: Toàn đội đã giải tỏa sạch áp lực tâm lý (Hết Tilted) và đổi hệ thống ký hiệu chiến thuật mới!`);
+        renderFM27SidePanels();
+    }
+};
+
+// 4. VÒNG LẶP VẬT LÝ BẪY SENTINEL (DẪM BẪY TRÓI CHÂN + PHÁ BẪY BẰNG ĐỒ) & TÁC ĐỘNG TÂM LÝ VÀO ĐẤU SÚNG
+const _advOrigStepSim = stepFM27Simulation;
+stepFM27Simulation = function(m, dt) {
+    ensurePsychAndTrapState(m);
+
+    if (m.phase === "ACTION" || m.phase === "POSTPLANT") {
+        // Đếm ngược thời gian bị Dây bẫy Cypher / Alarmbot trói đứng chân!
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            if (p.trappedTimer > 0) {
+                p.trappedTimer = Math.max(0, p.trappedTimer - dt);
+                p.combatFreeze = Math.max(p.combatFreeze || 0, 0.2); // Khóa di chuyển khi đang vướng dây bẫy!
+                if (p.trappedTimer === 0 && p.alive) p.behaviorTag = p.tacticalDuty;
+            }
+        });
+
+        // Kiểm tra va chạm với Bẫy Sentinel hoặc dùng kỹ năng Sova/Raze/KAY/O phá bẫy từ xa!
+        (m.traps || []).forEach(trap => {
+            if (trap.destroyed || trap.triggered) return;
+            const enemies = trap.isUs ? m.oppPlayersState : m.playersState;
+
+            for (let i = 0; i < enemies.length; i++) {
+                const foe = enemies[i];
+                if (!foe.alive) continue;
+                const d = Math.hypot(foe.nx - trap.x, foe.ny - trap.y);
+
+                // Phá bẫy thông minh: Nếu người tiến đến gần (khoảng cách 0.068) là Raze / Sova / KAY/O / Tejo / Breach đi chậm dò đường -> Có 38% cơ hội bắn nổ bẫy trước khi dẫm vào!
+                if (d < trap.radius + 0.024 && d > trap.radius && ["Raze", "Sova", "KAY/O", "Tejo", "Breach"].includes(foe.agent) && !trap._checkedClear) {
+                    trap._checkedClear = true;
+                    if (Math.random() < 0.40) {
+                        trap.destroyed = true;
+                        m.activeUtilities.push({ type: "ULT_PULSE", x: trap.x, y: trap.y, r: 22, ttl: 0.9, maxTtl: 0.9, col: "#ff9f43" });
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💥 <strong>COUNTER-UTILITY:</strong> <strong>${foe.ign} (${foe.agent})</strong> dùng kỹ năng dọn nổ <strong>${trap.trapName}</strong> của ${trap.ownerIgn} trước khi ập vào!`, 'log-info');
+                        break;
+                    }
+                }
+
+                // Dẫm thẳng vào bẫy!
+                if (d <= trap.radius) {
+                    trap.triggered = true;
+                    foe.trappedTimer = 1.65;
+                    foe.hp = Math.max(15, foe.hp - 15); // Bẫy làm suy yếu / cấu nhẹ 15 máu (Vulnerable)
+                    foe.behaviorTag = "🪤 DÍNH BẪY!";
+
+                    if (trap.isUs) {
+                        foe.isSpotted = true;
+                        m.enemyGhosts[i] = { nx: foe.nx, ny: foe.ny, age: 0, code: foe.agentCode };
+                        playBeepSFX(true);
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🪤 <strong>BẪY KÍCH HOẠT!</strong> <strong>${foe.ign}</strong> vướng phải <strong>${trap.trapName}</strong> của ${trap.ownerIgn} — Bị trói chân 1.6s & lộ sáng đỏ xuyên bản đồ!`, 'log-kill-us');
+                        setAssManAdvice(`🪤 BÁO ĐỘNG! ${foe.ign} vừa dính ${trap.trapName} của ${trap.ownerIgn}! Mau xoay quân tận dụng mạng miễn phí hoặc đọc hướng địch!`);
+                    } else {
+                        m.siteAlerted = true;
+                        playBeepSFX(false);
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ⚠️ <strong>DÍNH BẪY ĐỊCH!</strong> <strong>${foe.ign}</strong> dẫm trúng <strong>${trap.trapName}</strong> của ${trap.ownerIgn}, bị khựng lại và lộ vị trí cho toàn đội ${m.opponent.tag}!`, 'log-kill-them');
+                        if (m._aiStackedSite) {
+                            setAssManAdvice(`🚨 BỊ BẮT BÀI RỒI! ${m.opponent.tag} đã gài bẫy & Stack quân dày đặc ở ${m.targetSite}! Hãy bấm [🔄 Rotate Đổi Site] ngay lập tức!`);
+                        }
+                    }
+                    break;
+                }
+            }
+        });
+    }
+
+    _advOrigStepSim(m, dt);
+};
+
+// Áp dụng Thưởng/Phạt Tâm Lý (Hot vs Tilted) và Trạng thái Dính Bẫy vào kết quả Đấu súng!
+const _advOrigResolveBurst = resolveTacticalSkirmishBurst;
+resolveTacticalSkirmishBurst = function(m, graph, walkable, ourP, oppP, preAimDelta) {
+    ensurePsychAndTrapState(m);
+
+    const ourMental = getPlayerMentalStatus(ourP);
+    const oppMental = getPlayerMentalStatus(oppP);
+    const trapBonus = (oppP.trappedTimer > 0 ? 8.5 : 0) - (ourP.trappedTimer > 0 ? 8.5 : 0);
+    const totalPsychDelta = ourMental.aimMod - oppMental.aimMod + trapBonus;
+
+    const prevUsKills = ourP.kills;
+    const prevUsDeaths = ourP.deaths;
+    const wasFB = !m.firstBloodTaken;
+
+    _advOrigResolveBurst(m, graph, walkable, ourP, oppP, preAimDelta + totalPsychDelta);
+
+    // Cập nhật chỉ số tự tin (Confidence) ngay sau pha giao tranh
+    if (ourP.kills > prevUsKills) {
+        ourP.confidence = Math.min(100, ourP.confidence + (wasFB ? 18 : 13));
+        oppP.confidence = Math.max(8, oppP.confidence - (wasFB ? 18 : 12));
+    } else if (ourP.deaths > prevUsDeaths) {
+        // Bị chết đầu tiên (First Death) tụt tâm lý rất nặng!
+        ourP.confidence = Math.max(8, ourP.confidence - (wasFB ? 20 : 12));
+        oppP.confidence = Math.min(100, oppP.confidence + (wasFB ? 16 : 12));
+
+        if (ourP.confidence <= 28) {
+            setAssManAdvice(`😰 ${ourP.ign} vừa nằm xuống sớm và đang bị TÂM LÝ (Tilted -5 Aim)! Cân nhắc gọi Timeout hoặc đổi cậu ấy xuống làm Support/Trader!`);
+        }
+    } else if (ourMental.code === "TILT" && ourP.retreatTimer > 0) {
+        // Cầu thủ đang bị Tilted thường cay cú đứng lại bắn cố thay vì chịu giật lùi an toàn!
+        if (Math.random() < 0.45) {
+            ourP.retreatTimer = 0;
+            ourP.behaviorTag = "😡 OVER-PEEK!";
+        }
+    }
+};
+
+// 5. VẼ DÂY BẪY SENTINEL & CÁC ĐIỂM ĐÁNH DẤU LINEUP PLAYBOOK TRỰC QUAN LÊN SA BÀN 2D
+const _advOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    _advOrigDrawBoard(m);
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // A. Vẽ các Bẫy Sentinel (Dây Trapwire / Vòng cảm biến Alarmbot)
+    (m.traps || []).forEach(trap => {
+        if (trap.destroyed) return;
+        // Bẫy của đối phương hoàn toàn TÀNG HÌNH trong Fog of War cho tới khi bị kích hoạt (trừ khi bạn tắt Fog of War)!
+        if (!trap.isUs && fogOfWarEnabled && !trap.triggered && m.phase !== "IDLE") return;
+
+        const tx = trap.x * W, ty = trap.y * H;
+        const rPx = trap.radius * W;
+        ctx.save();
+
+        if (trap.triggered) {
+            // Bẫy đã sập nổ: Vòng cảnh báo đỏ nhấp nháy
+            ctx.strokeStyle = "#ff4655";
+            ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(tx, ty, rPx * 0.7, 0, Math.PI * 2); ctx.stroke();
+        } else {
+            // Vòng cảm biến nét đứt & Thanh dây Tripwire chắn ngang hành lang
+            ctx.strokeStyle = trap.isUs ? trap.color : "#ff6b81";
+            ctx.fillStyle = trap.isUs ? "rgba(0, 240, 255, 0.08)" : "rgba(255, 70, 85, 0.08)";
+            ctx.lineWidth = 1.4;
+            ctx.setLineDash([4, 3]);
+            ctx.beginPath(); ctx.arc(tx, ty, rPx, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+            // Vẽ trục dây laser Tripwire ở tâm
+            ctx.setLineDash([]);
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(tx - rPx * 0.75, ty);
+            ctx.lineTo(tx + rPx * 0.75, ty);
+            ctx.stroke();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.beginPath(); ctx.arc(tx, ty, 3.2, 0, Math.PI * 2); ctx.fill();
+
+            if (trap.isUs) {
+                ctx.fillStyle = trap.color;
+                ctx.font = "bold 8px Segoe UI";
+                ctx.textAlign = "center";
+                ctx.fillText(`🪤 ${trap.agent}`, tx, ty - rPx - 3);
+            }
+        }
+        ctx.restore();
+    });
+
+    // B. Vẽ các điểm đang chấm khi HLV thiết kế Bài Đánh Tủ (Playbook Recording Preview)
+    if (ADV_TACTICS.recordingSlot && ADV_TACTICS.tempPlay) {
+        const tp = ADV_TACTICS.tempPlay;
+        const drawMarker = (pt, col, txt) => {
+            if (!pt) return;
+            ctx.save();
+            ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(pt.x * W, pt.y * H, 14, 0, Math.PI * 2); ctx.stroke();
+            ctx.font = "900 9px Segoe UI"; ctx.textAlign = "center";
+            ctx.fillText(txt, pt.x * W, pt.y * H + 3);
+            ctx.restore();
+        };
+        drawMarker(tp.smoke1, "#00e5b0", "SMK 1");
+        drawMarker(tp.smoke2, "#00e5b0", "SMK 2");
+        drawMarker(tp.flash,  "#fff799", "FLASH");
+        drawMarker(tp.entry,  "#ff4655", "ENTRY");
+    }
+
+    // C. Vẽ vòng đỏ cảnh báo quanh kẻ địch đang bị Dây bẫy trói chân trên Sa bàn
+    m.oppPlayersState.forEach(op => {
+        if (!op.alive || !(op.trappedTimer > 0)) return;
+        const px = op.nx * W, py = op.ny * H;
+        ctx.save();
+        ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(px, py, 17, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "#00f0ff"; ctx.font = "900 9px Segoe UI"; ctx.textAlign = "center";
+        ctx.fillText("🪤 TRAPPED!", px, py - 18);
+        ctx.restore();
+    });
+};
+
+// 6. HIỂN THỊ HUY HIỆU TÂM LÝ (`🔥 NÓNG TAY` / `😰 TÂM LÝ`) TRỰC TIẾP TRÊN THẺ TUYỂN THỦ BÊN TRÁI
+const _advOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _advOrigRenderPanels();
+    const m = state?.match;
+    if (!m) return;
+    ensurePsychAndTrapState(m);
+
+    const cards = document.querySelectorAll('#fm-our-player-cards .vct-hp-card');
+    m.playersState.forEach((p, idx) => {
+        const card = cards[idx];
+        if (!card) return;
+        const ignEl = card.querySelector('.vhp-ign');
+        if (ignEl && p.alive) {
+            const st = getPlayerMentalStatus(p);
+            if (st.code !== "CALM") {
+                ignEl.innerHTML = `${p.ign} <span class="mental-chip ${st.cls}">${st.label}</span>`;
+            }
+        }
+    });
+
+    injectAdvancedTacticalControls();
+    bindTrapAndPlaybookCanvasClicks();
+};
+
+// Khởi chạy ngay nếu đang mở sẵn trận đấu
+setTimeout(() => {
+    injectAdvancedTacticalControls();
+    bindTrapAndPlaybookCanvasClicks();
+}, 250);
