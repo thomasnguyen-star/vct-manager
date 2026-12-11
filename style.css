@@ -597,3 +597,228 @@ td { padding: 9px 10px; border-bottom: 1px solid var(--val-border); font-size: 0
     color: #ff9f43 !important;
     background: rgba(255, 159, 67, 0.16) !important;
 }
+/* ==========================================================================
+   MODULE HƯỚNG 1 + 2 + 3 + 6: MAP GIMMICKS, CLUTCH MODAL, ORBS/SPIKE & PATCH/PRESS
+   ========================================================================== */
+.clutch-freeze-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(6, 10, 16, 0.84);
+    backdrop-filter: blur(3px);
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.clutch-card {
+    background: linear-gradient(180deg, #141f2c 0%, #0b1119 100%);
+    border: 2px solid var(--val-gold);
+    border-radius: 10px;
+    max-width: 470px;
+    width: 100%;
+    padding: 18px;
+    box-shadow: 0 0 35px rgba(229, 184, 75, 0.35);
+    text-align: center;
+}
+
+.clutch-option-btn {
+    width: 100%;
+    background: #162433;
+    border: 1px solid #2e445b;
+    color: #e6ecf2;
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin-top: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: 0.15s;
+}
+.clutch-option-btn:hover {
+    border-color: var(--val-teal);
+    background: #1d3145;
+    transform: translateX(3px);
+}
+.clutch-option-btn strong {
+    display: block;
+    color: var(--val-gold);
+    font-size: 0.82rem;
+    margin-bottom: 2px;
+}
+.clutch-option-btn small {
+    color: #9fb3c8;
+    font-size: 0.72rem;
+}
+
+/* Hộp hiển thị Riot Patch Notes & Nhà Tài Trợ ở Tab Đội Hình */
+.patch-sponsor-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    gap: 14px;
+    margin-bottom: 16px;
+}
+@media (max-width: 920px) {
+    .patch-sponsor-grid { grid-template-columns: 1fr; }
+}
+
+.patch-box {
+    background: linear-gradient(90deg, #121c28, #162230);
+    border: 1px solid #283c52;
+    border-left: 4px solid var(--val-red);
+    border-radius: 8px;
+    padding: 13px 15px;
+}
+.sponsor-box {
+    background: linear-gradient(90deg, #121c28, #14242b);
+    border: 1px solid #253d49;
+    border-left: 4px solid var(--val-gold);
+    border-radius: 8px;
+    padding: 13px 15px;
+}
+
+.buff-pill {
+    display: inline-block;
+    background: rgba(46, 204, 113, 0.16);
+    border: 1px solid rgba(46, 204, 113, 0.45);
+    color: #2ecc71;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin: 3px 4px 0 0;
+}
+.nerf-pill {
+    display: inline-block;
+    background: rgba(255, 70, 85, 0.16);
+    border: 1px solid rgba(255, 70, 85, 0.45);
+    color: #ff6b81;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 4px;
+    margin: 3px 4px 0 0;
+}
+
+.sponsor-btn-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+    flex-wrap: wrap;
+}
+.sponsor-choice {
+    flex: 1;
+    background: #0d151e;
+    border: 1px solid #2a3e52;
+    color: #dce6f0;
+    padding: 6px 8px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 0.72rem;
+    text-align: left;
+}
+.sponsor-choice.active {
+    border-color: var(--val-gold);
+    background: rgba(229, 184, 75, 0.14);
+}
+
+.spike-carrier-btn {
+    background: rgba(229, 184, 75, 0.18);
+    border: 1px solid var(--val-gold);
+    color: var(--val-gold);
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 0.62rem;
+    font-weight: 900;
+    cursor: pointer;
+}
+.spike-carrier-btn.inactive {
+    background: transparent;
+    border-color: #34495e;
+    color: #7f93a8;
+}
+/* ==========================================================================
+   MODULE 19: HIỂN THỊ CHI TIẾT BỘ KỸ NĂNG C - Q - E - X TRÊN THẺ & SA BÀN 2D
+   ========================================================================== */
+.vhp-ability-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 4px 7px;
+    background: #090e15;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.vhp-abil-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    background: #121c27;
+    border: 1px solid #243547;
+    border-radius: 4px;
+    padding: 3px 5px;
+    min-height: 26px;
+    transition: 0.15s;
+    position: relative;
+}
+
+.col-us .vhp-abil-box.usable {
+    cursor: pointer;
+}
+.col-us .vhp-abil-box.usable:hover {
+    border-color: var(--val-teal);
+    background: rgba(0, 229, 176, 0.15);
+    transform: translateY(-1px);
+}
+
+.vhp-abil-box.depleted {
+    opacity: 0.28;
+    filter: grayscale(100%);
+}
+
+.vhp-abil-box.casting-now {
+    border-color: var(--val-gold);
+    background: rgba(229, 184, 75, 0.22);
+    box-shadow: 0 0 10px rgba(229, 184, 75, 0.55);
+}
+
+.vhp-abil-box.ult-ready {
+    border-color: var(--val-gold);
+    background: linear-gradient(90deg, rgba(229, 184, 75, 0.24), rgba(255, 159, 67, 0.16));
+}
+
+.vhp-abil-icon {
+    width: 17px;
+    height: 17px;
+    object-fit: contain;
+    filter: brightness(0) invert(1);
+    flex-shrink: 0;
+}
+
+.vhp-abil-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    line-height: 1;
+}
+
+.vhp-abil-key {
+    font-size: 0.58rem;
+    font-weight: 900;
+    color: #8fa3b8;
+}
+
+.vhp-abil-pips {
+    font-size: 0.62rem;
+    letter-spacing: 0.5px;
+    color: var(--val-teal);
+    font-weight: 900;
+}
+.col-them .vhp-abil-pips {
+    color: #ff8a93;
+}
+.vhp-abil-box.ult-ready .vhp-abil-pips,
+.vhp-abil-box.ult-ready .vhp-abil-key {
+    color: var(--val-gold);
+}

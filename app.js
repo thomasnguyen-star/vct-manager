@@ -4081,3 +4081,2063 @@ setTimeout(() => {
     injectAdvancedTacticalControls();
     bindTrapAndPlaybookCanvasClicks();
 }, 250);
+// =========================================================================
+// 17. MEGA EXPANSION PACK (HƯỚNG 1: CƠ CHẾ MAP | HƯỚNG 2: CLUTCH & COMMS |
+//     HƯỚNG 3: VẬT LÝ RƠI SPIKE & NGỌC ULT | HƯỚNG 6: RIOT PATCH, TÀI TRỢ & HỌP BÁO)
+// =========================================================================
+
+// --- DỮ LIỆU HƯỚNG 6: CÁC BẢN VÁ RIOT PATCH NOTES & HỢP ĐỒNG NHÀ TÀI TRỢ ---
+const RIOT_PATCH_CYCLES = [
+    {
+        version: "PATCH 12.02 • KICKOFF META",
+        note: "Tăng tốc độ lướt của Waylay & Sova Recon; giảm thời gian hồi độc của Viper và tầm khóa của Tejo.",
+        buffed: ["Waylay", "Sova", "Astra", "Chamber"],
+        nerfed: ["Viper", "Tejo", "Neon"]
+    },
+    {
+        version: "PATCH 12.05 • MASTERS SANTIAGO",
+        note: "Đợt đại tu Sentinel & Duelist: Cypher, Jett và Miks lên ngôi; Raze và Veto bị giảm sát thương kỹ năng.",
+        buffed: ["Jett", "Cypher", "Miks", "Breach"],
+        nerfed: ["Raze", "Veto", "Omen"]
+    },
+    {
+        version: "PATCH 12.08 • MID-SEASON UPDATE",
+        note: "Khuyến khích lối chơi kiểm soát chậm: Killjoy, Fade và Hush được tăng sức mạnh; KAY/O và Vyse bị giảm thời lượng chiêu.",
+        buffed: ["Hush", "Killjoy", "Fade", "Harbor"],
+        nerfed: ["KAY/O", "Vyse", "Yoru"]
+    },
+    {
+        version: "PATCH 12.11 • CHAMPIONS SHANGHAI PATCH",
+        note: "Bản vá Chung Kết Thế Giới: Cân bằng đỉnh cao cho Omen, Raze, Veto và Gekko tỏa sáng trên sân khấu lớn!",
+        buffed: ["Omen", "Raze", "Veto", "Gekko"],
+        nerfed: ["Chamber", "Clove", "Reyna"]
+    }
+];
+
+const SPONSOR_PACKAGES = [
+    { id: "redbull", name: "Red Bull Gaming", desc: "Thưởng nóng +$14,000 & +12 RP mỗi loạt Bo3 chiến thắng", winCash: 14000, winRP: 12, lossCash: 0 },
+    { id: "zowie",   name: "ZOWIE Gear",      desc: "Tài trợ cố định +$8,500 mỗi trận Bo3 (kể cả thắng hay thua)", winCash: 8500,  winRP: 6,  lossCash: 8500 },
+    { id: "razer",   name: "Team Razer",      desc: "Cược lớn: Thắng 2-0 trắng thưởng +$24,000 & +25 RP!", winCash: 10000, sweepBonus: 14000, winRP: 25, lossCash: 0 }
+];
+
+function getActiveRiotPatch() {
+    const idx = (state?.stageIndex || 0) % RIOT_PATCH_CYCLES.length;
+    return RIOT_PATCH_CYCLES[idx];
+}
+
+// Hiển thị Bảng Riot Patch Notes & Chọn Nhà Tài Trợ ngay trên đầu Tab 1 (Đội Hình) + Đánh dấu ▲BUFF / ▼NERF trong lúc Draft Tướng!
+const _expOrigRenderRoster = renderRoster;
+renderRoster = function() {
+    _expOrigRenderRoster();
+    if (!state) return;
+    if (!state.activeSponsorId) state.activeSponsorId = "redbull";
+    if (typeof state.fanBase !== 'number') state.fanBase = 125000;
+
+    const rosterTab = document.getElementById('tab-roster');
+    const rosterGrid = document.getElementById('roster-grid');
+    if (!rosterTab || !rosterGrid) return;
+
+    let metaWrap = document.getElementById('fm-patch-sponsor-wrap');
+    if (!metaWrap) {
+        metaWrap = document.createElement('div');
+        metaWrap.id = 'fm-patch-sponsor-wrap';
+        metaWrap.className = 'patch-sponsor-grid';
+        rosterTab.insertBefore(metaWrap, rosterGrid);
+    }
+
+    const patch = getActiveRiotPatch();
+    metaWrap.innerHTML = `
+        <div class="patch-box">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="color:var(--val-red); font-size:0.84rem;">🛠️ RIOT GAMES ${patch.version}</strong>
+                <small style="color:#9fb3c8;">Lượng Fan: <strong style="color:var(--val-cyan);">${state.fanBase.toLocaleString()}</strong></small>
+            </div>
+            <p style="font-size:0.78rem; color:#cdd9e5; margin:5px 0 7px;">${patch.note}</p>
+            <div>
+                ${patch.buffed.map(a => `<span class="buff-pill">▲ BUFF: ${a} (+1.5 Aim/Synergy)</span>`).join('')}
+                ${patch.nerfed.map(a => `<span class="nerf-pill">▼ NERF: ${a} (-1.5 Aim/Synergy)</span>`).join('')}
+            </div>
+        </div>
+        <div class="sponsor-box">
+            <strong style="color:var(--val-gold); font-size:0.84rem;">🤝 HỢP ĐỒNG NHÀ TÀI TRỢ CHÍNH (SPONSOR KPI)</strong>
+            <p style="font-size:0.76rem; color:#9fb3c8; margin-top:3px;">Chọn gói tài trợ phù hợp với phong độ đội tuyển của bạn:</p>
+            <div class="sponsor-btn-row">
+                ${SPONSOR_PACKAGES.map(sp => `
+                    <div class="sponsor-choice ${state.activeSponsorId === sp.id ? 'active' : ''}" onclick="selectTeamSponsor('${sp.id}')">
+                        <strong style="color:#fff; display:block;">${sp.name}</strong>
+                        <span style="color:#9fb3c8; font-size:0.68rem;">${sp.desc}</span>
+                    </div>
+                `).join('')}
+            </div>
+        </div>
+    `;
+};
+
+function selectTeamSponsor(spId) {
+    if (!state) return;
+    state.activeSponsorId = spId;
+    saveGameData();
+    renderRoster();
+}
+
+// Gắn ký hiệu ▲/▼ trực tiếp lên nút chọn Đặc vụ ở màn hình Agent Draft & Cộng/Trừ Synergy thực tế!
+const _expOrigRenderDraft = renderAgentDraft;
+renderAgentDraft = function() {
+    _expOrigRenderDraft();
+    const patch = getActiveRiotPatch();
+    document.querySelectorAll('#agent-selection-grid .agent-btn').forEach(btn => {
+        const strongEl = btn.querySelector('strong');
+        if (!strongEl) return;
+        const agName = strongEl.innerText.trim();
+        if (patch.buffed.includes(agName)) {
+            strongEl.innerHTML = `${agName} <span style="color:#2ecc71; font-size:0.7rem;" title="Đang được Riot Buff ở Patch này!">▲</span>`;
+        } else if (patch.nerfed.includes(agName)) {
+            strongEl.innerHTML = `${agName} <span style="color:#ff4655; font-size:0.7rem;" title="Đang bị Riot Nerf ở Patch này!">▼</span>`;
+        }
+    });
+};
+
+const _expOrigConfirmDraft = confirmDraft;
+confirmDraft = function() {
+    _expOrigConfirmDraft();
+    const m = state?.match;
+    if (!m) return;
+    const patch = getActiveRiotPatch();
+    let patchDelta = 0;
+    m.ourAgents.forEach(a => {
+        if (patch.buffed.includes(a)) patchDelta += 0.9;
+        if (patch.nerfed.includes(a)) patchDelta -= 0.9;
+    });
+    m.oppAgents.forEach(a => {
+        if (patch.buffed.includes(a)) patchDelta -= 0.7;
+        if (patch.nerfed.includes(a)) patchDelta += 0.7;
+    });
+    m.synergyBonus = Number((m.synergyBonus + patchDelta).toFixed(1));
+    document.getElementById('ui-skin-bonus').innerText = `${m.pickedMap} • Patch Synergy ${m.synergyBonus >= 0 ? '+' : ''}${m.synergyBonus}`;
+};
+
+// =========================================================================
+// HƯỚNG 1 (TELEPORTER / CỬA SẮT) + HƯỚNG 2 (COMMS & CLUTCH) + HƯỚNG 3 (SPIKE RƠI & ULT ORBS)
+// =========================================================================
+
+// Thêm Bong bóng Hội thoại (Team Radio Comms Bubble) ngay trên đầu nút tròn tuyển thủ
+function pushAgentComm(agent, text, duration = 2.6) {
+    if (!agent || !agent.alive) return;
+    agent._commText = text;
+    agent._commTimer = duration;
+}
+
+// Khởi tạo Vật thể Bản đồ (Cổng Teleporter trên Bind, Cửa cơ khí trên Ascent/Lotus, 2 Ngọc Ult Orbs & Người cầm Spike) mỗi đầu hiệp!
+const _expOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _expOrigStartBuy();
+    const m = state?.match;
+    if (!m) return;
+
+    const graph = getMapGraph(m.pickedMap);
+    const mapLower = (m.pickedMap || "Ascent").toLowerCase();
+    const sA = graph.nodes[graph.sites["Site A"]] || { x: 0.74, y: 0.28 };
+    const sB = graph.nodes[graph.sites["Site B"]] || { x: 0.26, y: 0.28 };
+    const cA = graph.nodes[graph.chokes["Site A"]] || { x: 0.75, y: 0.48 };
+    const cB = graph.nodes[graph.chokes["Site B"]] || { x: 0.25, y: 0.48 };
+
+    // 1. HƯỚNG 3: CHỈ ĐỊNH NGƯỜI CẦM SPIKE VẬT LÝ (Ưu tiên Support / Initiator thay vì Duelist đi đầu dễ chết rơi bom!)
+    const atkTeam = m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState;
+    [...m.playersState, ...m.oppPlayersState].forEach(p => { p.hasSpike = false; p.tpCooldown = 0; p._commTimer = 0; p.claimingOrbTimer = 0; });
+    let carrier = atkTeam.find(p => p.tacticalDuty === "SUPPORT") || atkTeam.find(p => p.role === "Controller" || p.role === "Initiator") || atkTeam[0];
+    if (carrier) {
+        carrier.hasSpike = true;
+        pushAgentComm(carrier, "💣 Tôi cầm Spike!", 3.5);
+    }
+    m.droppedSpike = null; // { x, y } khi người cầm Spike bị bắn gục!
+    m._clutchPromptShownThisRound = false;
+
+    // 2. HƯỚNG 3: ĐẶT 2 VIÊN NGỌC CHIÊU CUỐI (◈ ULTIMATE ORBS) Ở 2 HÀNH LANG MAIN
+    m.ultOrbs = [
+        { id: "orbA", label: "A Main Orb", x: cA.x, y: Math.min(0.62, Math.max(0.38, (cA.y + 0.56) / 2)), taken: false, claimProg: 0 },
+        { id: "orbB", label: "B Main Orb", x: cB.x, y: Math.min(0.62, Math.max(0.38, (cB.y + 0.56) / 2)), taken: false, claimProg: 0 }
+    ];
+
+    // 3. HƯỚNG 1: CƠ CHẾ ĐẶC THÙ TỪNG BẢN ĐỒ (BIND TELEPORTERS / ASCENT & LOTUS MECHANICAL DOORS)
+    m.mapGimmicks = { teleporters: [], doors: [] };
+    if (mapLower === "bind") {
+        // 2 Cổng dịch chuyển 1 chiều đặc trưng của Bind: Từ quanh A Choke bay sang B Lobby & Từ B Long bay sang A Lobby!
+        m.mapGimmicks.teleporters = [
+            { id: "TP_AB", label: "TP A→B", inX: (sA.x + cA.x) / 2 - 0.04, inY: (sA.y + cA.y) / 2, outX: cB.x + 0.06, outY: cB.y + 0.05, color: "#00f0ff" },
+            { id: "TP_BA", label: "TP B→A", inX: (sB.x + cB.x) / 2 + 0.04, inY: (sB.y + cB.y) / 2, outX: cA.x - 0.06, outY: cA.y + 0.05, color: "#ff9f43" }
+        ];
+    } else if (mapLower === "ascent" || mapLower === "lotus") {
+        // Cửa sắt A Tree / B Market trên Ascent hoặc Cửa xoay A / C trên Lotus (Có thể bấm Đóng sập 400 HP!)
+        m.mapGimmicks.doors = [
+            { id: "doorA", label: mapLower === "lotus" ? "Cửa Xoay A" : "Cửa Sắt A", x: (sA.x + 0.5) / 2, y: sA.y + 0.05, closed: false, hp: 400, maxHp: 400 },
+            { id: "doorB", label: mapLower === "lotus" ? "Cửa Xoay C/B" : "Cửa Sắt B", x: (sB.x + 0.5) / 2, y: sB.y + 0.05, closed: false, hp: 400, maxHp: 400 }
+        ];
+    }
+
+    injectMapAndSpikeToolbarButtons();
+    renderFM27SidePanels();
+};
+
+// Chèn thêm các nút điều khiển Cửa Cơ Khí (Ascent/Lotus), Ăn Ngọc Ult & Cứu Spike Rơi lên giao diện HLV
+function injectMapAndSpikeToolbarButtons() {
+    const m = state?.match;
+    if (!m) return;
+
+    // Nút Đóng/Mở Cửa Sắt trên thanh công cụ đầu trang (Chỉ hiện khi bản đồ có Cửa cơ khí như Ascent / Lotus)
+    const viewTools = document.querySelector('.fm-view-tools');
+    let doorBtn = document.getElementById('btn-map-door');
+    if (viewTools && !doorBtn) {
+        doorBtn = document.createElement('button');
+        doorBtn.id = 'btn-map-door';
+        doorBtn.className = 'speed-btn';
+        doorBtn.onclick = () => triggerMapMechanicalDoors();
+        viewTools.insertBefore(doorBtn, viewTools.firstChild);
+    }
+    if (doorBtn) {
+        if (m.mapGimmicks?.doors?.length > 0) {
+            doorBtn.style.display = 'inline-block';
+            const anyClosed = m.mapGimmicks.doors.some(d => d.closed && d.hp > 0);
+            doorBtn.innerHTML = anyClosed ? '🔓 Mở Cửa Sắt' : '🚪 Đóng Cửa Cơ Khí';
+            doorBtn.classList.toggle('active', anyClosed);
+        } else {
+            doorBtn.style.display = 'none';
+        }
+    }
+
+    // Nút Chiến thuật phụ: [◈ Chiếm Ngọc Ult] & [💣 Smoke Cứu Spike Rơi] ngay dưới hàng nút Mid-Round Call
+    const midBtns = document.querySelector('.midround-btns');
+    if (midBtns && !document.getElementById('extra-tactical-row')) {
+        const extraRow = document.createElement('div');
+        extraRow.id = 'extra-tactical-row';
+        extraRow.style.cssText = 'display:grid; grid-template-columns: 1fr 1fr; gap:5px; margin-top:5px;';
+        extraRow.innerHTML = `
+            <button class="btn-mid" id="call-orb" onclick="orderClaimUltOrb()" title="Cử tuyển thủ gần nhất ra hành lang nhặt viên Ngọc Chiêu Cuối (+1 Ult Point)">◈ Chiếm Ngọc Ult</button>
+            <button class="btn-mid" id="call-recover-spike" onclick="orderSmokeAndRecoverSpike()" style="border-color:var(--val-gold); color:var(--val-gold);" disabled title="Ném Smoke che xác bom và điều người lao ra nhặt lại Spike bị rơi!">💣 Smoke Nhặt Spike</button>
+        `;
+        midBtns.insertAdjacentElement('afterend', extraRow);
+    }
+}
+
+// Cho phép HLV tự chọn ai là người cầm Spike trong Buy Phase ở cột thẻ bên trái!
+function assignSpikeCarrier(idx, event) {
+    if (event) event.stopPropagation();
+    const m = state?.match;
+    if (!m || m.phase !== "BUY" || m.ourSide !== "ATTACKER") return;
+    m.playersState.forEach((p, i) => { p.hasSpike = (i === idx); });
+    pushAgentComm(m.playersState[idx], "💣 Đưa Spike tôi giữ cho!");
+    renderFM27SidePanels();
+}
+
+function triggerMapMechanicalDoors() {
+    const m = state?.match;
+    if (!m || (m.phase !== "ACTION" && m.phase !== "POSTPLANT")) {
+        setAssManAdvice("🚪 Chỉ có thể bấm công tắc đóng/mở Cửa Cơ Khí khi hiệp đấu đang diễn ra!");
+        return;
+    }
+    if (!m.mapGimmicks?.doors?.length) return;
+    const anyIntact = m.mapGimmicks.doors.some(d => d.hp > 0);
+    if (!anyIntact) {
+        setAssManAdvice("💥 Cửa sắt trên bản đồ đã bị bắn vỡ nát trong hiệp này rồi!");
+        return;
+    }
+
+    const willClose = !m.mapGimmicks.doors.some(d => d.closed && d.hp > 0);
+    m.mapGimmicks.doors.forEach(d => { if (d.hp > 0) d.closed = willClose; });
+    playBeepSFX(true);
+    injectMapAndSpikeToolbarButtons();
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🚪 <strong>MAP MECHANIC:</strong> Công tắc kích hoạt — <strong>${willClose ? 'ĐÓNG SẬP CỬA CƠ KHÍ (400 HP)' : 'MỞ CỬA CƠ KHÍ'}</strong> chặn đường xoay tua!`, 'log-sys');
+}
+
+function orderClaimUltOrb() {
+    const m = state?.match;
+    if (!m || m.phase !== "ACTION") return;
+    const availOrbs = (m.ultOrbs || []).filter(o => !o.taken);
+    const aliveUs = m.playersState.filter(p => p.alive && p.ultPoints < p.ultMax);
+    if (availOrbs.length === 0 || aliveUs.length === 0) {
+        setAssManAdvice("◈ Không còn Ngọc Ult nào trên bản đồ hoặc toàn đội đã đầy Ultimate!");
+        return;
+    }
+
+    // Tìm cặp tuyển thủ - viên ngọc gần nhau nhất và điều đường A* ra ăn ngọc (kèm 1 Smoke che nếu cần)
+    let bestP = aliveUs[0], bestOrb = availOrbs[0], minD = 99;
+    aliveUs.forEach(p => {
+        availOrbs.forEach(o => {
+            const d = Math.hypot(p.nx - o.x, p.ny - o.y);
+            if (d < minD) { minD = d; bestP = p; bestOrb = o; }
+        });
+    });
+
+    const walkable = getNavGrid(m.pickedMap);
+    bestP.waypoints = findAStarWaypoints(walkable, bestP.nx, bestP.ny, bestOrb.x, bestOrb.y);
+    bestP.behaviorTag = "◈ CLAIM ORB";
+    pushAgentComm(bestP, "◈ Để tôi ăn Ngọc Ult!");
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ◈ <strong>ORB CONTROL:</strong> <strong>${bestP.ign}</strong> tách ra hành lang kiểm soát <strong>${bestOrb.label}</strong>!`, 'log-info');
+}
+
+function orderSmokeAndRecoverSpike() {
+    const m = state?.match;
+    if (!m || !m.droppedSpike || m.ourSide !== "ATTACKER") return;
+    const aliveUs = m.playersState.filter(p => p.alive);
+    if (aliveUs.length === 0) return;
+
+    // Ném ngay 1 quả Smoke che kín xác Spike rơi và cử người gần nhất chạy ra nhặt!
+    m.activeUtilities.push({
+        type: "SMOKE", x: m.droppedSpike.x, y: m.droppedSpike.y - 0.02, r: 22, ttl: 14, maxTtl: 14,
+        col: "rgba(0, 229, 176, 0.38)", border: "#00e5b0"
+    });
+    const runner = aliveUs.sort((a, b) => Math.hypot(a.nx - m.droppedSpike.x, a.ny - m.droppedSpike.y) - Math.hypot(b.nx - m.droppedSpike.x, b.ny - m.droppedSpike.y))[0];
+    const walkable = getNavGrid(m.pickedMap);
+    runner.waypoints = findAStarWaypoints(walkable, runner.nx, runner.ny, m.droppedSpike.x, m.droppedSpike.y);
+    runner.behaviorTag = "💣 RECOVER SPIKE!";
+    pushAgentComm(runner, "💨 Cắt khói rồi, tôi ra nhặt Spike!");
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💨 <strong>SMOKE & RECOVER:</strong> Bọc khói che xác bom cho <strong>${runner.ign}</strong> lao ra thu hồi Spike!`, 'log-sys');
+}
+
+// =========================================================================
+// VÒNG LẶP VẬT LÝ: RƠI SPIKE, CANH XÁC BOM, ĂN NGỌC ULT, CỔNG BIND TP & CỬA ASCENT
+// =========================================================================
+const _expOrigStepSim = stepFM27Simulation;
+stepFM27Simulation = function(m, dt) {
+    if (m && (m.phase === "ACTION" || m.phase === "POSTPLANT")) {
+        const walkable = getNavGrid(m.pickedMap);
+
+        // 1. Đếm ngược bong bóng hội thoại Comms & Cooldown cổng dịch chuyển
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            if (p._commTimer > 0) p._commTimer = Math.max(0, p._commTimer - dt);
+            if (p.tpCooldown > 0) p.tpCooldown = Math.max(0, p.tpCooldown - dt);
+        });
+
+        // 2. HƯỚNG 3 — KIỂM TRA NGƯỜI CẦM SPIKE BỊ BẮN HẠ -> VĂNG SPIKE RA ĐẤT & ĐỊCH KÉO QUÂN RA CAMP XÁC BOM!
+        if (!m.spikePlanted && !m.droppedSpike) {
+            const atkTeam = m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState;
+            const deadCarrier = atkTeam.find(p => p.hasSpike && !p.alive);
+            if (deadCarrier) {
+                deadCarrier.hasSpike = false;
+                m.droppedSpike = { x: deadCarrier.nx, y: deadCarrier.ny };
+                m.plantingProgress = 0;
+                setProgressBar(0, false);
+
+                const defTeam = m.ourSide === "DEFENDER" ? m.playersState : m.oppPlayersState;
+                const aliveDef = defTeam.filter(d => d.alive);
+                aliveDef.slice(0, 3).forEach((d, idx) => {
+                    d.waypoints = findAStarWaypoints(walkable, d.nx, d.ny, m.droppedSpike.x + (idx - 1) * 0.025, m.droppedSpike.y - 0.025);
+                    d.behaviorTag = "🛑 CAMP SPIKE!";
+                });
+                if (aliveDef[0]) pushAgentComm(aliveDef[0], "🛑 Spike rơi kìa! Canh chặt xác bom!");
+
+                addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💣 <strong>SPIKE DROPPED!</strong> <strong>${deadCarrier.ign}</strong> ngã xuống làm rơi Spike giữa đường — Phe Phòng Thủ lập tức kéo người ra canh xác bom!`, 'log-loss');
+                if (m.ourSide === "ATTACKER") {
+                    setAssManAdvice(`🚨 RƠI SPIKE RỒI! Phải nhặt lại Spike mới đặt bom được — Hãy bấm nút [💣 Smoke Nhặt Spike] ở bảng điều khiển!`);
+                }
+            }
+        }
+
+        // Kiểm tra đồng đội phe Tấn Công chạy qua xác Spike để nhặt lại (hoặc AI tự đi nhặt nếu còn < 48s)
+        if (m.droppedSpike && !m.spikePlanted) {
+            const atkTeam = (m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState).filter(p => p.alive);
+            const picker = atkTeam.find(p => Math.hypot(p.nx - m.droppedSpike.x, p.ny - m.droppedSpike.y) < 0.036);
+            if (picker) {
+                picker.hasSpike = true;
+                m.droppedSpike = null;
+                pushAgentComm(picker, "💣 Đã nhặt lại Spike!");
+                addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🎒 <strong>SPIKE RECOVERED:</strong> <strong>${picker.ign}</strong> đã thu hồi thành công cục Spike!`, 'log-info');
+            } else if (m.clockSec <= 52 && atkTeam.length > 0) {
+                // Tự động điều người gần nhất quay lại nhặt Spike nếu chưa ai đi nhặt!
+                const nearest = atkTeam[0];
+                if (nearest.behaviorTag !== "💣 RECOVER SPIKE!") {
+                    nearest.waypoints = findAStarWaypoints(walkable, nearest.nx, nearest.ny, m.droppedSpike.x, m.droppedSpike.y);
+                    nearest.behaviorTag = "💣 RECOVER SPIKE!";
+                }
+            }
+        }
+
+        // Bật/Tắt nút [💣 Smoke Nhặt Spike]
+        const recBtn = document.getElementById('call-recover-spike');
+        if (recBtn) recBtn.disabled = !(m.droppedSpike && m.ourSide === "ATTACKER" && m.phase === "ACTION");
+        const orbBtn = document.getElementById('call-orb');
+        if (orbBtn) orbBtn.disabled = !(m.phase === "ACTION" && (m.ultOrbs || []).some(o => !o.taken));
+
+        // 3. HƯỚNG 3 — XỬ LÝ ĐỨNG ĂN NGỌC CHIÊU CUỐI (◈ ULTIMATE ORBS - Mất 2.2s đứng cạnh để hoàn tất +1 Ult Point)
+        (m.ultOrbs || []).forEach(orb => {
+            if (orb.taken) return;
+            const allAlive = [
+                ...m.playersState.filter(p => p.alive).map(p => ({ p, isUs: true })),
+                ...m.oppPlayersState.filter(p => p.alive).map(p => ({ p, isUs: false }))
+            ];
+            const claimer = allAlive.find(x => Math.hypot(x.p.nx - orb.x, x.p.ny - orb.y) < 0.038 && x.p.ultPoints < x.p.ultMax);
+            if (claimer) {
+                orb.claimProg += dt;
+                claimer.p.behaviorTag = "◈ CAPTURING ORB";
+                if (orb.claimProg >= 2.0) {
+                    orb.taken = true;
+                    claimer.p.ultPoints = Math.min(claimer.p.ultMax, claimer.p.ultPoints + 1);
+                    pushAgentComm(claimer.p, "◈ +1 Điểm Ult!");
+                    playBeepSFX(true);
+                    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ◈ <strong>ULTIMATE ORB:</strong> <strong>${claimer.p.ign}</strong> thu thập <strong>${orb.label}</strong> (+1 Ult Point: ${claimer.p.ultPoints}/${claimer.p.ultMax})!`, claimer.isUs ? 'log-kill-us' : 'log-kill-them');
+                    renderFM27SidePanels();
+                }
+            } else {
+                orb.claimProg = Math.max(0, orb.claimProg - dt);
+            }
+        });
+
+        // 4. HƯỚNG 1 — CỔNG DỊCH CHUYỂN BIND TELEPORTERS & BẮN PHÁ CỬA SẮT ASCENT/LOTUS!
+        if (m.mapGimmicks) {
+            // Bind Teleporters
+            (m.mapGimmicks.teleporters || []).forEach(tp => {
+                [...m.playersState, ...m.oppPlayersState].forEach(p => {
+                    if (!p.alive || p.tpCooldown > 0) return;
+                    if (Math.hypot(p.nx - tp.inX, p.ny - tp.inY) < 0.032) {
+                        p.nx = tp.outX;
+                        p.ny = tp.outY;
+                        p.tpCooldown = 9.0; // Không dịch chuyển lặp liên tục
+                        p.waypoints = [];
+                        const isUs = m.playersState.includes(p);
+                        // Phát ra 2 vòng sóng âm thanh khổng lồ báo động tiếng cửa Teleporter mở!
+                        m.soundRipples.push({ x: tp.outX, y: tp.outY, isUs, ttl: 1.4, maxTtl: 1.4 });
+                        pushAgentComm(p, `🌀 Đã nhảy ${tp.label}!`);
+                        playBeepSFX(false);
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🌀 <strong>BIND TELEPORTER!</strong> Tiếng cửa dịch chuyển <strong>${tp.label}</strong> vang lớn toàn bản đồ!`, 'log-sys');
+                    }
+                });
+            });
+
+            // Ascent / Lotus Closed Doors: Kẻ địch tiến sát cửa đang đóng sẽ đứng bắn vỡ cửa (130 dmg/s) làm lộ tiếng súng!
+            (m.mapGimmicks.doors || []).forEach(door => {
+                if (!door.closed || door.hp <= 0) return;
+                [...m.playersState, ...m.oppPlayersState].forEach(p => {
+                    if (!p.alive) return;
+                    if (Math.hypot(p.nx - door.x, p.ny - door.y) < 0.052) {
+                        door.hp = Math.max(0, door.hp - 135 * dt);
+                        p.behaviorTag = "💥 BREAKING DOOR";
+                        if (Math.random() < 0.15) {
+                            m.activeTracers.push({ x1: p.nx, y1: p.ny, x2: door.x, y2: door.y, col: "#e5b84b", ttl: 0.12 });
+                        }
+                        if (door.hp <= 0) {
+                            door.closed = false;
+                            injectMapAndSpikeToolbarButtons();
+                            addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💥 <strong>DOOR DESTROYED!</strong> <strong>${door.label}</strong> đã bị bắn vỡ tung!`, 'log-info');
+                        }
+                    }
+                });
+            });
+        }
+
+        // Bổ sung phát thoại Comms tự nhiên khi phát hiện nhiều địch!
+        const spottedEnemies = m.oppPlayersState.filter(e => e.alive && e.isSpotted);
+        if (spottedEnemies.length >= 2 && Math.random() < 0.015) {
+            const caller = m.playersState.find(u => u.alive && !u._commTimer);
+            if (caller) pushAgentComm(caller, `👁️ Thấy ${spottedEnemies.length} địch bên ${m.targetSite}!`);
+        }
+    }
+
+    _expOrigStepSim(m, dt);
+};
+
+// Chặn tuyệt đối việc Đặt Spike nếu cục Spike đang bị rơi ngoài đường (`m.droppedSpike !== null`), và kiểm tra kích hoạt Hộp thoại Dừng hình Clutch 1v1 / 1v2 (Hướng 2)!
+const _expOrigSecondTick = onFM27SecondTick;
+onFM27SecondTick = function(m, graph) {
+    if (m && m.droppedSpike && !m.spikePlanted) {
+        // Không ai giữ Spike thì khóa tiến trình đặt bom, ép phải đi nhặt lại Spike!
+        m.plantingProgress = 0;
+        setProgressBar(0, false);
+        const savedClock = m.clockSec;
+        // Tạm gán savingMode trong tích tắc để hàm gốc không tự cộng plantingProgress khi Spike đang rơi dưới đất
+        const prevSave = m.savingMode;
+        m.savingMode = true;
+        _expOrigSecondTick(m, graph);
+        m.savingMode = prevSave;
+        if (m.clockSec === savedClock) m.clockSec--;
+    } else {
+        _expOrigSecondTick(m, graph);
+    }
+
+    // HƯỚNG 2 — KÍCH HOẠT HỘP THOẠI DỪNG HÌNH ĐẤU TRÍ SINH TỬ (CLUTCH FREEZE-FRAME 1v1 / 1v2)!
+    if (m && (m.phase === "ACTION" || m.phase === "POSTPLANT") && !m._clutchPromptShownThisRound && !isSimPaused) {
+        const aliveUs = m.playersState.filter(p => p.alive);
+        const aliveThem = m.oppPlayersState.filter(p => p.alive);
+
+        // Điều kiện vàng của một pha Clutch kinh điển: Đội bạn chỉ còn đúng 1 tuyển thủ sống sót đối đầu 1 hoặc 2 kẻ địch (1v1 hoặc 1v2)!
+        if (aliveUs.length === 1 && (aliveThem.length === 1 || aliveThem.length === 2) && (m.spikePlanted || m.clockSec <= 55)) {
+            m._clutchPromptShownThisRound = true;
+            openClutchFreezeDecisionModal(m, aliveUs[0], aliveThem);
+        }
+    }
+};
+
+// Hộp Thoại Dừng Hình Clutch 1v1 / 1v2 (Kéo - Búa - Bao Tâm Lý theo chỉ số Clutch & Aim của Tuyển Thủ!)
+function openClutchFreezeDecisionModal(m, hero, enemies) {
+    const boardBox = document.querySelector('.fm-board-container');
+    if (!boardBox) return;
+
+    isSimPaused = true;
+    const pauseBtn = document.getElementById('spd-pause');
+    if (pauseBtn) { pauseBtn.classList.add('active'); pauseBtn.innerText = "▶"; }
+
+    let modal = document.getElementById('fm-clutch-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'fm-clutch-modal';
+        modal.className = 'clutch-freeze-overlay';
+        boardBox.appendChild(modal);
+    }
+
+    const situationTitle = `⚡ TÌNH HUỐNG CLUTCH 1v${enemies.length} SINH TỬ!`;
+    const contextSub = m.spikePlanted
+        ? (m.ourSide === "ATTACKER" ? `Spike đã đặt (${m.clockSec}s còn lại) • ${hero.ign} (${hero.hp} HP, Clutch ${hero.clutch}) đang giữ bom!` : `Spike địch đang đếm ngược (${m.clockSec}s) • ${hero.ign} buộc phải Retake 1v${enemies.length}!`)
+        : `Đồng hồ còn ${m.clockSec}s • Một mình ${hero.ign} (${hero.agent} • Aim ${hero.aim}, Clutch ${hero.clutch}) đối mặt với ${enemies.map(e => e.ign).join(' & ')}!`;
+
+    modal.style.display = 'flex';
+    modal.innerHTML = `
+        <div class="clutch-card">
+            <span class="role-tag" style="background:var(--val-gold); color:#000;">FM27 TACTICAL FREEZE-FRAME</span>
+            <h3 style="color:#fff; font-size:1.15rem; margin:8px 0 4px;">${situationTitle}</h3>
+            <p style="font-size:0.77rem; color:#cdd9e5; margin-bottom:10px;">${contextSub}</p>
+
+            <button class="clutch-option-btn" onclick="resolveClutchDecision('SWING')">
+                <strong>1. 🔥 Chủ Động Wide-Swing Bắn Phủ Đầu (Dựa vào Aim: ${hero.aim})</strong>
+                <small>Lao rộng ra bắt bài đối phương đang chủ quan di chuyển. Rất mạnh nếu Aim cao, nhưng mạo hiểm nếu địch đang kê sẵn Crossfire.</small>
+            </button>
+
+            <button class="clutch-option-btn" onclick="resolveClutchDecision('MINDGAME')">
+                <strong>2. 🧠 Nhấp Nhử Jiggle-Peek / Fake Sound Câu Giờ (Dựa vào Clutch: ${hero.clutch})</strong>
+                <small>Lộ tiếng chân giả rồi nấp kín chờ địch mất bình tĩnh tách lẻ 1v1, hoặc chỉ thò ra đúng giây địch cúi xuống đè gỡ bom!</small>
+            </button>
+
+            <button class="clutch-option-btn" onclick="resolveClutchDecision('OFFANGLE')">
+                <strong>3. 🎯 Đứng Kê Góc Dị (Off-Angle Discipline • Sense: ${hero.sense})</strong>
+                <small>Đứng im tuyệt đối ở một góc lỡ nhịp tâm ngắm của địch để ăn chắc mạng đầu tiên trong im lặng.</small>
+            </button>
+        </div>
+    `;
+}
+
+function resolveClutchDecision(choice) {
+    const modal = document.getElementById('fm-clutch-modal');
+    if (modal) modal.style.display = 'none';
+
+    const m = state?.match;
+    if (m) {
+        const hero = m.playersState.find(p => p.alive);
+        // Đối phương ngẫu nhiên chọn 1 trong 3 phản ứng (HOLD_CROSSFIRE | RUSH_HUNT | TAP_BAIT)
+        const aiMoves = ['HOLD_CROSSFIRE', 'RUSH_HUNT', 'TAP_BAIT'];
+        const aiPick = aiMoves[Math.floor(Math.random() * aiMoves.length)];
+
+        if (hero) {
+            let bonus = 0, story = "";
+            if (choice === 'SWING') {
+                const statEdge = (hero.aim - 90) * 0.6;
+                bonus = (aiPick === 'TAP_BAIT' ? 9.5 : (aiPick === 'HOLD_CROSSFIRE' ? -2.0 : 4.5)) + statEdge;
+                hero.hp = Math.min(100, hero.hp);
+                pushAgentComm(hero, "🔥 Để tôi Swing bắn luôn!");
+                story = `${hero.ign} quyết định Wide-Swing mở góc phủ đầu (${bonus >= 3 ? 'Bắt trúng lúc địch chưa kịp kê tâm!' : 'Đấu súng sòng phẳng!'})`;
+            } else if (choice === 'MINDGAME') {
+                const statEdge = (hero.clutch - 90) * 0.7;
+                bonus = (aiPick === 'HOLD_CROSSFIRE' ? 8.5 : (aiPick === 'RUSH_HUNT' ? 3.5 : 5.5)) + statEdge;
+                hero.confidence = Math.min(100, (hero.confidence || 50) + 20);
+                pushAgentComm(hero, "🧠 Bình tĩnh, để tôi câu lẻ từng người!");
+                story = `${hero.ign} tung hỏa mù tâm lý tách lẻ đối phương thành các pha 1v1 thuận lợi!`;
+            } else {
+                const statEdge = (hero.sense - 90) * 0.65;
+                bonus = (aiPick === 'RUSH_HUNT' ? 10.0 : 4.5) + statEdge;
+                hero.customPreAim = true;
+                pushAgentComm(hero, "🎯 Kê góc dị chờ chúng lao vào!");
+                story = `${hero.ign} nép vào góc Off-Angle hiểm hóc đón lõng bước chân truy lùng của địch!`;
+            }
+
+            m.liveAdvantage += bonus;
+            addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ⚡ <strong>CLUTCH DECISION:</strong> ${story}`, 'log-sys');
+            setAssManAdvice(`⚡ CLUTCH MODE: ${story}`);
+        }
+    }
+
+    isSimPaused = false;
+    const pauseBtn = document.getElementById('spd-pause');
+    if (pauseBtn) { pauseBtn.classList.remove('active'); pauseBtn.innerText = "⏸"; }
+}
+
+// =========================================================================
+// VẼ CỔNG TELEPORTER, CỬA SẮT ASCENT/LOTUS, NGỌC ULT ORB, SPIKE RƠI & RADIO COMMS LÊN SA BÀN 2D
+// =========================================================================
+const _expOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    _expOrigDrawBoard(m);
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // 1. Vẽ Cổng Dịch Chuyển Bind Teleporters & Cửa Cơ Khí Ascent/Lotus (Hướng 1)
+    if (m.mapGimmicks) {
+        (m.mapGimmicks.teleporters || []).forEach(tp => {
+            ctx.save();
+            // Đường nối mờ chỉ hướng bay từ Cổng Vào -> Cổng Ra
+            ctx.strokeStyle = tp.color; ctx.globalAlpha = 0.25; ctx.setLineDash([4, 4]); ctx.lineWidth = 1.5;
+            ctx.beginPath(); ctx.moveTo(tp.inX * W, tp.inY * H); ctx.lineTo(tp.outX * W, tp.outY * H); ctx.stroke();
+
+            // Cổng Vào xoay tròn sáng rực
+            ctx.globalAlpha = 0.9; ctx.setLineDash([]);
+            ctx.beginPath(); ctx.arc(tp.inX * W, tp.inY * H, 10, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(8, 14, 22, 0.9)"; ctx.fill();
+            ctx.strokeStyle = tp.color; ctx.lineWidth = 2.2; ctx.stroke();
+            ctx.fillStyle = tp.color; ctx.font = "900 8px Segoe UI"; ctx.textAlign = "center";
+            ctx.fillText(tp.label, tp.inX * W, tp.inY * H - 13);
+            ctx.fillText("🌀", tp.inX * W, tp.inY * H + 3);
+            ctx.restore();
+        });
+
+        (m.mapGimmicks.doors || []).forEach(door => {
+            if (door.hp <= 0) return;
+            const dx = door.x * W, dy = door.y * H;
+            ctx.save();
+            ctx.strokeStyle = door.closed ? "#ff9f43" : "rgba(255, 255, 255, 0.35)";
+            ctx.lineWidth = door.closed ? 5 : 2;
+            if (!door.closed) ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(dx - 16, dy); ctx.lineTo(dx + 16, dy); ctx.stroke();
+
+            if (door.closed) {
+                ctx.fillStyle = "#ff9f43"; ctx.font = "900 8.5px Segoe UI"; ctx.textAlign = "center";
+                ctx.fillText(`🚪 ${Math.ceil(door.hp)} HP`, dx, dy - 7);
+            }
+            ctx.restore();
+        });
+    }
+
+    // 2. Vẽ 2 Viên Ngọc Chiêu Cuối (◈ Ultimate Orbs) ngoài hành lang (Hướng 3)
+    (m.ultOrbs || []).forEach(orb => {
+        if (orb.taken) return;
+        const ox = orb.x * W, oy = orb.y * H;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(ox, oy, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#0b1118"; ctx.fill();
+        ctx.strokeStyle = "#a55eea"; ctx.lineWidth = 2; ctx.stroke();
+
+        if (orb.claimProg > 0) {
+            ctx.beginPath();
+            ctx.arc(ox, oy, 10, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (orb.claimProg / 2.0));
+            ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 2.5; ctx.stroke();
+        }
+        ctx.fillStyle = "#e056fd"; ctx.font = "bold 9px Segoe UI"; ctx.textAlign = "center";
+        ctx.fillText("◈", ox, oy + 3);
+        ctx.restore();
+    });
+
+    // 3. Vẽ Cục Spike Bị Đánh Rơi Giữa Đường (Dropped Spike Vàng Nhấp Nháy!) & Huy hiệu 💣 trên người đang giữ Spike!
+    if (m.droppedSpike && !m.spikePlanted) {
+        const sx = m.droppedSpike.x * W, sy = m.droppedSpike.y * H;
+        const pulse = Math.abs(Math.sin(performance.now() * 0.009));
+        ctx.save();
+        ctx.beginPath(); ctx.arc(sx, sy, 12 + pulse * 10, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(229, 184, 75, ${0.22 + pulse * 0.25})`; ctx.fill();
+        ctx.strokeStyle = "#e5b84b"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = "900 9px Segoe UI"; ctx.textAlign = "center";
+        ctx.fillText("💣 SPIKE RƠI!", sx, sy - 15);
+        ctx.fillText("💣", sx, sy + 4);
+        ctx.restore();
+    }
+
+    // 4. Vẽ Ký hiệu 💣 Người Cầm Spike & Bong Bóng Thoại Team Radio Comms trên đầu tuyển thủ!
+    const drawExtrasOnAgent = (p, isUs) => {
+        if (!p.alive) return;
+        if (!isUs && fogOfWarEnabled && (m.phase === "ACTION" || m.phase === "POSTPLANT") && !p.isSpotted) return;
+        const px = p.nx * W, py = p.ny * H;
+
+        if (p.hasSpike && !m.spikePlanted) {
+            ctx.font = "11px sans-serif"; ctx.textAlign = "center";
+            ctx.fillText("💣", px + 13, py - 9);
+        }
+
+        if (p._commTimer > 0 && p._commText && isUs) {
+            ctx.save();
+            ctx.font = "bold 9px Segoe UI";
+            const tw = ctx.measureText(p._commText).width + 12;
+            const bx = Math.max(8, Math.min(W - tw - 8, px - tw / 2));
+            const by = Math.max(10, py - 33);
+            ctx.fillStyle = "rgba(10, 18, 28, 0.92)";
+            ctx.strokeStyle = "#00e5b0";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.roundRect ? ctx.roundRect(bx, by, tw, 16, 4) : ctx.rect(bx, by, tw, 16);
+            ctx.fill(); ctx.stroke();
+
+            ctx.fillStyle = "#ece8e1";
+            ctx.textAlign = "center";
+            ctx.fillText(p._commText, bx + tw / 2, by + 11.5);
+            ctx.restore();
+        }
+    };
+    m.playersState.forEach(p => drawExtrasOnAgent(p, true));
+    m.oppPlayersState.forEach(p => drawExtrasOnAgent(p, false));
+};
+
+// Thêm nút chỉ định Người Cầm Spike (`💣 Spike`) trên thẻ tuyển thủ bên trái trong Buy Phase
+const _expOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _expOrigRenderPanels();
+    const m = state?.match;
+    if (!m) return;
+
+    injectMapAndSpikeToolbarButtons();
+    if (m.ourSide === "ATTACKER") {
+        const cards = document.querySelectorAll('#fm-our-player-cards .vct-hp-card');
+        m.playersState.forEach((p, idx) => {
+            const card = cards[idx];
+            if (!card) return;
+            const econBar = card.querySelector('.econ-sub-bar div');
+            if (econBar && !econBar.querySelector('.spike-carrier-btn')) {
+                const btn = document.createElement('button');
+                btn.className = `spike-carrier-btn ${p.hasSpike ? '' : 'inactive'}`;
+                btn.innerText = p.hasSpike ? '💣 CẦM SPIKE' : '💣 Giao Spike';
+                btn.disabled = m.phase !== "BUY";
+                btn.onclick = (e) => assignSpikeCarrier(idx, e);
+                econBar.prepend(btn);
+            }
+        });
+    }
+};
+
+// =========================================================================
+// HƯỚNG 6: THANH TOÁN TIỀN NHÀ TÀI TRỢ & MỞ PHÒNG HỌP BÁO SAU LOẠT TRẬN BO3
+// =========================================================================
+const _expOrigCheckBo3 = checkBo3SeriesCompletion;
+checkBo3SeriesCompletion = function() {
+    const m = state?.match;
+    const wasFinished = m ? m.seriesFinished : true;
+    const res = _expOrigCheckBo3();
+
+    // Ngay khoảnh khắc loạt trận Bo3 vừa khép lại: Trả thưởng Nhà Tài Trợ & Mở Hộp Thoại Họp Báo Truyền Thông!
+    if (m && !wasFinished && m.seriesFinished) {
+        const weWonSeries = m.seriesScoreUs > m.seriesScoreThem;
+        const isSweep20 = weWonSeries && m.seriesScoreThem === 0;
+        const sp = SPONSOR_PACKAGES.find(s => s.id === (state.activeSponsorId || "redbull")) || SPONSOR_PACKAGES[0];
+
+        let spCash = weWonSeries ? sp.winCash + (isSweep20 && sp.sweepBonus ? sp.sweepBonus : 0) : sp.lossCash;
+        let spRP = weWonSeries ? sp.winRP : 0;
+
+        if (spCash > 0 || spRP > 0) {
+            state.budget += spCash;
+            state.rp += spRP;
+            addLog(`🤝 <strong>SPONSOR PAYOUT (${sp.name}):</strong> Nhận thưởng tài trợ <strong>+$${spCash.toLocaleString()}</strong> & <strong>+${spRP} RP</strong>!`, 'log-sys');
+        }
+        saveGameData();
+        updateHeader();
+        openPostMatchPressConference(weWonSeries, m.opponent.name, `${m.seriesScoreUs}-${m.seriesScoreThem}`);
+    }
+    return res;
+};
+
+function openPostMatchPressConference(weWon, oppName, scoreStr) {
+    const boardBox = document.querySelector('.fm-board-container');
+    if (!boardBox) return;
+
+    let modal = document.getElementById('fm-press-modal');
+    if (!modal) {
+        modal = document.createElement('div');
+        modal.id = 'fm-press-modal';
+        modal.className = 'clutch-freeze-overlay';
+        boardBox.appendChild(modal);
+    }
+
+    modal.style.display = 'flex';
+    modal.innerHTML = `
+        <div class="clutch-card" style="border-color:var(--val-cyan);">
+            <span class="role-tag" style="background:var(--val-cyan); color:#000;">🎙️ VCT POST-MATCH PRESS CONFERENCE</span>
+            <h3 style="color:#fff; margin:8px 0 4px;">HỌP BÁO SAU TRẬN (${weWon ? 'THẮNG' : 'THUA'} ${scoreStr} TRƯỚC ${oppName.toUpperCase()})</h3>
+            <p style="font-size:0.76rem; color:#cdd9e5; margin-bottom:10px;">Phóng viên quốc tế đặt câu hỏi về màn trình diễn chiến thuật hôm nay của ${state.myTeamName}. Bạn chọn phát biểu thế nào?</p>
+
+            <button class="clutch-option-btn" onclick="answerPressConference('HUMBLE', ${weWon})">
+                <strong>1. 🤝 Khiêm tốn & Tôn trọng đối thủ (+$4,000 Quỹ truyền thông, Bình ổn tâm lý)</strong>
+                <small>"${oppName} đã ép chúng tôi tới giới hạn. Toàn đội sẽ về xem lại băng hình để hoàn thiện hơn nữa."</small>
+            </button>
+
+            <button class="clutch-option-btn" onclick="answerPressConference('TRASHTALK', ${weWon})">
+                <strong>2. 🔥 Phát ngôn Gây Sốc / Trash-Talk khuấy động giải đấu (+18,000 Fan & +15 RP mở Skin!)</strong>
+                <small>"${weWon ? 'Thành thật mà nói bài vở của họ quá dễ đoán trên sa bàn của tôi!' : 'Hôm nay họ chỉ gặp may ở vài pha bắn rùa thôi, gặp lại ở Playoffs sẽ khác!'}"</small>
+            </button>
+
+            <button class="clutch-option-btn" onclick="answerPressConference('PROTECT', ${weWon})">
+                <strong>3. 🛡️ Bảo vệ & Ca ngợi các học trò (+1 Điểm Kỹ Năng Sense/Mental ngẫu nhiên cho tuyển thủ)</strong>
+                <small>"Mọi trách nhiệm chiến thuật thuộc về tôi, các tuyển thủ đã tuân thủ kỷ luật tuyệt vời trên sân khấu."</small>
+            </button>
+        </div>
+    `;
+}
+
+function answerPressConference(style, weWon) {
+    const modal = document.getElementById('fm-press-modal');
+    if (modal) modal.style.display = 'none';
+    if (!state) return;
+    if (typeof state.fanBase !== 'number') state.fanBase = 125000;
+
+    if (style === 'HUMBLE') {
+        state.budget += 4000;
+        state.fanBase += 5000;
+        addLog(`🎙️ <strong>HỌP BÁO:</strong> Phát biểu điềm đạm của bạn được giới chuyên môn đánh giá cao (+$4,000 & +5,000 Fan).`, 'log-info');
+    } else if (style === 'TRASHTALK') {
+        state.rp += 15;
+        state.fanBase += weWon ? 22000 : 9000;
+        addLog(`🎙️ <strong>HỌP BÁO DẬY SÓNG!</strong> Màn Trash-talk của bạn viral khắp mạng xã hội VCT (+${(weWon ? 22000 : 9000).toLocaleString()} Fan & +15 RP)!`, 'log-sys');
+    } else {
+        const luckyP = state.roster[Math.floor(Math.random() * state.roster.length)];
+        luckyP.mental = Math.min(99, luckyP.mental + 1);
+        luckyP.clutch = Math.min(99, luckyP.clutch + 1);
+        state.fanBase += 7500;
+        addLog(`🎙️ <strong>HỌP BÁO:</strong> Các học trò cực kỳ cảm kích sự bảo vệ của HLV — <strong>${luckyP.ign}</strong> tăng +1 Mental & +1 Clutch!`, 'log-win');
+    }
+
+    saveGameData();
+    updateHeader();
+    renderRoster();
+}
+
+// Khởi chạy ngay lập tức
+setTimeout(() => {
+    renderRoster();
+    injectMapAndSpikeToolbarButtons();
+}, 300);
+// =========================================================================
+// 18. VCT 2027 GLOBAL ECOSYSTEM EXPANSION:
+//     32 PARTNER TEAMS (GAM, CR, GEN, SEN, FNC...) + OPEN QUALIFIER TIER-2 CAREER MODE
+//     + TOURNAMENT-FIRST ROADMAP (SEOUL -> VALENCIA -> AUSTIN) & $100K/$200K/$400K STIPENDS
+// =========================================================================
+
+// 1. CẬP NHẬT TRỤ SỞ THI ĐẤU LAN VCT 2027
+Object.assign(REGIONAL_INFO, {
+    "Americas": { code: "AMR", hub: "Kickoff São Paulo • VCT Americas" },
+    "EMEA":     { code: "EMEA", hub: "Kickoff Berlin • VCT EMEA" },
+    "Pacific":  { code: "PAC", hub: "Kickoff Bangkok • VCT Pacific" },
+    "China":    { code: "CN", hub: "Kickoff Hangzhou • VCT CN" }
+});
+
+// 2. CẬP NHẬT LỘ TRÌNH GIẢI ĐẤU TOÀN CẦU "TOURNAMENT-FIRST" VCT 2027
+VCT_SEASON_STAGES.length = 0;
+VCT_SEASON_STAGES.push(
+    {
+        id: "OPEN_QUALIFIERS",
+        title: "VCT Regional Open Qualifiers (Tier 2 -> VCT)",
+        format: "Vòng Loại Mở 16 Tiểu Khu Vực • Bo3 Sinh Tử",
+        desc: "Dành cho các đội ngoài Partner (Open/Challengers/Premier). Thắng 2 loạt Bo3 để giành vé lên VCT Kickoff kèm gói tài trợ nóng $100,000 USD từ Riot!",
+        matchesCount: 2,
+        stipendReward: 100000,
+        nextMilestoneName: "VCT Regional Kickoff"
+    },
+    {
+        id: "KICKOFF",
+        title: "VCT 2027 Regional Kickoff (Bangkok / São Paulo / Berlin / Hangzhou)",
+        format: "12 Đội (8 Partner + 4 Open) • Triple-Elimination Bo3",
+        desc: "Giải duy nhất 32 đội Partner được vào thẳng. Thua 3 trận bị loại xuống nhánh Open; Top đội xuất sắc giành vé đi VALORANT Masters Seoul (+$200,000 cho đội Open)!",
+        matchesCount: 3,
+        stipendReward: 200000,
+        nextMilestoneName: "VALORANT Masters Seoul"
+    },
+    {
+        id: "MASTERS_SEOUL",
+        title: "VALORANT Masters Seoul 2027 (Hàn Quốc)",
+        format: "12 Đội Quốc Tế • Swiss Stage & Double-Elimination Bo3",
+        desc: "Giải quốc tế đầu tiên trong năm tại Seoul quy tụ 12 đại diện xuất sắc nhất từ 4 khu vực!",
+        matchesCount: 3,
+        stipendReward: 0
+    },
+    {
+        id: "STAGE_1",
+        title: "VCT Stage 1 Open Playoffs & Stage 1 Cup",
+        format: "12 Đội Mỗi Khu Vực • Double-Elimination Cup Bo3",
+        desc: "Không còn suất mặc định! Các đội Partner và Open cạnh tranh sòng phẳng tại Stage 1 Cup để tranh 3 tấm vé bay sang Tây Ban Nha dự Masters Valencia!",
+        matchesCount: 3,
+        stipendReward: 200000,
+        nextMilestoneName: "VALORANT Masters Valencia"
+    },
+    {
+        id: "MASTERS_VALENCIA",
+        title: "VALORANT Masters Valencia 2027 (Tây Ban Nha)",
+        format: "12 Đội Quốc Tế • Swiss Stage & Playoffs Bo3",
+        desc: "Đại chiến quốc tế giữa mùa tại Valencia. Hạt giống số 1 được quyền tự chọn đối thủ ở Tứ kết!",
+        matchesCount: 3,
+        stipendReward: 0
+    },
+    {
+        id: "STAGE_2",
+        title: "VCT Stage 2 Open Playoffs & Stage 2 Cup",
+        format: "12 Đội Khu Vực • Cuộc Đua Điểm Championship Points",
+        desc: "Chặng quyết định chọn ra Top 2 đội Stage 2 Cup và 2 đội cao điểm Championship Points nhất mỗi khu vực tiến vào Chung Kết Thế Giới tại Mỹ (+$400,000 cho đội Open)!",
+        matchesCount: 3,
+        stipendReward: 400000,
+        nextMilestoneName: "VALORANT Champions Austin"
+    },
+    {
+        id: "CHAMPIONS_AUSTIN",
+        title: "VALORANT Champions Austin 2027 (Texas, Hoa Kỳ)",
+        format: "16 Đội Mạnh Nhất Hành Tinh • GSL Groups & Playoffs",
+        desc: "Đỉnh cao danh vọng thế giới tại Austin, Texas! Giành cúp Vô Địch Thế Giới VCT 2027!",
+        matchesCount: 4,
+        stipendReward: 0
+    }
+);
+
+// Hàm tạo nhanh cấu trúc 5 tuyển thủ chuẩn chỉ số cho toàn bộ 32 đội Partner & các đội Open nổi tiếng
+function buildRoster2027(list) {
+    // list: [[ign, role, agents, aim, sense, mental, clutch, val], ...]
+    return list.map(item => ({
+        ign: item[0], role: item[1], agents: item[2],
+        aim: item[3], sense: item[4], mental: item[5], clutch: item[6], value: item[7]
+    }));
+}
+
+const ALL_VCT_2027_TEAMS = [
+    // ==================== VCT PACIFIC (8 PARTNER + 2 OPEN CHALLENGERS) ====================
+    {
+        id: "gam", name: "GAM Esports", tag: "GAM", region: "Pacific", tier: "PARTNER", bestMap: "Lotus", budget: 175000,
+        players: buildRoster2027([
+            ["Nhatthong2k", "Duelist",    "Jett, Raze, Waylay",   93, 88, 90, 91, 56000],
+            ["Crazyguy",    "Initiator",  "Sova, Tejo, Fade",     91, 95, 94, 94, 60000],
+            ["P1nA",        "Initiator",  "KAY/O, Breach, Skye",  91, 91, 91, 90, 52000],
+            ["Suka",        "Controller", "Omen, Viper, Miks",    90, 93, 92, 92, 53000],
+            ["YesicaN",     "Sentinel",   "Cypher, Killjoy, Veto",92, 92, 92, 93, 55000]
+        ])
+    },
+    {
+        id: "prx", name: "Paper Rex", tag: "PRX", region: "Pacific", tier: "PARTNER", bestMap: "Lotus", budget: 200000,
+        players: buildRoster2027([
+            ["something", "Duelist",    "Jett, Waylay, Yoru",   96, 89, 92, 93, 70000],
+            ["Jinggg",    "Duelist",    "Raze, Phoenix, Neon",  95, 88, 92, 91, 66000],
+            ["f0rsakeN",  "Initiator",  "KAY/O, Tejo, Sova",    94, 96, 94, 95, 71000],
+            ["mindfreak", "Controller", "Omen, Astra, Viper",   90, 94, 95, 96, 61000],
+            ["d4v41",     "Sentinel",   "Vyse, Veto, Killjoy",  91, 94, 94, 94, 62000]
+        ])
+    },
+    {
+        id: "t1", name: "T1", tag: "T1", region: "Pacific", tier: "PARTNER", bestMap: "Haven", budget: 205000,
+        players: buildRoster2027([
+            ["BuZz",   "Duelist",    "Jett, Raze, Hush",     95, 91, 92, 92, 67000],
+            ["iZu",    "Duelist",    "Yoru, Iso, Waylay",    93, 90, 91, 90, 58000],
+            ["stax",   "Initiator",  "Breach, Sova, Tejo",   90, 96, 95, 94, 61000],
+            ["Sylvan", "Controller", "Omen, Astra, Clove",   91, 93, 92, 92, 57000],
+            ["Meteor", "Sentinel",   "Killjoy, Veto, Cypher",96, 92, 94, 95, 69000]
+        ])
+    },
+    {
+        id: "geng", name: "Gen.G", tag: "GEN", region: "Pacific", tier: "PARTNER", bestMap: "Ascent", budget: 205000,
+        players: buildRoster2027([
+            ["t3xture",  "Duelist",    "Jett, Raze, Neon",     97, 91, 94, 95, 74000],
+            ["Munchkin", "Initiator",  "KAY/O, Viper, Skye",   92, 97, 96, 95, 68000],
+            ["Karon",    "Controller", "Omen, Astra, Miks",    95, 94, 95, 96, 70000],
+            ["yoman",    "Initiator",  "Sova, Fade, Breach",   90, 94, 93, 92, 57000],
+            ["Foxy9",    "Sentinel",   "Killjoy, Cypher, Veto",93, 90, 91, 92, 58000]
+        ])
+    },
+    {
+        id: "cr", name: "Crazy Raccoon", tag: "CR", region: "Pacific", tier: "PARTNER", bestMap: "Bind", budget: 185000,
+        players: buildRoster2027([
+            ["Meiy",      "Duelist",    "Jett, Neon, Raze",     96, 90, 93, 94, 68000],
+            ["neth",      "Initiator",  "KAY/O, Raze, Breach",  91, 94, 93, 93, 58000],
+            ["popogachi", "Initiator",  "Sova, Fade, Gekko",    92, 92, 91, 92, 56000],
+            ["makiba",    "Controller", "Omen, Viper, Astra",   91, 93, 92, 92, 55000],
+            ["Medusa",    "Sentinel",   "Cypher, Killjoy, Vyse",92, 92, 92, 93, 56000]
+        ])
+    },
+    {
+        id: "zeta", name: "ZETA DIVISION", tag: "ZETA", region: "Pacific", tier: "PARTNER", bestMap: "Ascent", budget: 190000,
+        players: buildRoster2027([
+            ["Dep",       "Duelist",    "Jett, Hush, Yoru",     95, 89, 91, 92, 64000],
+            ["SugarZ3ro", "Controller", "Omen, Astra, Miks",    93, 95, 94, 95, 65000],
+            ["CLZ",       "Initiator",  "Sova, KAY/O, Fade",    90, 93, 92, 91, 55000],
+            ["SyouTa",    "Sentinel",   "Cypher, Killjoy, Veto",93, 91, 91, 92, 58000],
+            ["Xdll",      "Initiator",  "Fade, Breach, Tejo",   90, 91, 90, 90, 53000]
+        ])
+    },
+    {
+        id: "rrq", name: "Rex Regum Qeon", tag: "RRQ", region: "Pacific", tier: "PARTNER", bestMap: "Abyss", budget: 180000,
+        players: buildRoster2027([
+            ["Jemkin",   "Duelist",    "Jett, Waylay, Raze",   95, 89, 91, 92, 63000],
+            ["monyet",   "Controller", "Omen, Clove, Astra",   93, 92, 92, 92, 59000],
+            ["Estrella", "Initiator",  "Sova, Breach, KAY/O",  89, 94, 93, 92, 54000],
+            ["Kushy",    "Initiator",  "Fade, Tejo, Gekko",    92, 91, 91, 91, 55000],
+            ["xffero",   "Sentinel",   "Cypher, Vyse, Killjoy",91, 92, 92, 93, 55000]
+        ])
+    },
+    {
+        id: "fs", name: "FULL SENSE", tag: "FS", region: "Pacific", tier: "PARTNER", bestMap: "Bind", budget: 180000,
+        players: buildRoster2027([
+            ["JohnOlsen", "Duelist",    "Jett, Raze, Neon",     93, 89, 91, 91, 57000],
+            ["PTC",       "Initiator",  "KAY/O, Breach, Tejo",  91, 94, 93, 92, 56000],
+            ["sScary",    "Controller", "Omen, Viper, Astra",   92, 95, 94, 96, 62000],
+            ["foxz",      "Initiator",  "Sova, Fade, Skye",     90, 92, 91, 91, 53000],
+            ["Leviathan", "Sentinel",   "Cypher, Killjoy, Veto",91, 91, 91, 91, 53000]
+        ])
+    },
+    {
+        id: "drx_open", name: "DRX (Open Qualifier)", tag: "DRX", region: "Pacific", tier: "OPEN", bestMap: "Abyss", budget: 85000,
+        players: buildRoster2027([
+            ["HYUNMIN",   "Duelist",    "Jett, Waylay, Raze",   94, 88, 90, 91, 59000],
+            ["MaKo",      "Controller", "Omen, Viper, Astra",   93, 97, 95, 96, 68000],
+            ["Flashback", "Sentinel",   "Cypher, Veto, Vyse",   94, 91, 92, 93, 61000],
+            ["free1ng",   "Initiator",  "Tejo, KAY/O, Sova",    92, 93, 92, 91, 56000],
+            ["BeYN",      "Initiator",  "Fade, Sova, Breach",   90, 92, 91, 91, 53000]
+        ])
+    },
+    {
+        id: "ns_open", name: "Nongshim RedForce (Open)", tag: "NS", region: "Pacific", tier: "OPEN", bestMap: "Haven", budget: 75000,
+        players: buildRoster2027([
+            ["Dambi",   "Duelist",    "Neon, Jett, Waylay",   94, 89, 91, 91, 58000],
+            ["Ivy",     "Initiator",  "Sova, Fade, Tejo",     91, 92, 91, 91, 54000],
+            ["Margaret","Controller", "Omen, Miks, Viper",    91, 92, 91, 92, 54000],
+            ["Persia",  "Controller", "Astra, Brimstone, Omen",90, 92, 91, 91, 52000],
+            ["Francis", "Sentinel",   "Cypher, Veto, Killjoy",91, 91, 91, 92, 53000]
+        ])
+    },
+
+    // ==================== VCT AMERICAS (8 PARTNER + 2 OPEN CHALLENGERS) ====================
+    {
+        id: "loud", name: "LOUD (ĐKVĐ Champions)", tag: "LOUD", region: "Americas", tier: "PARTNER", bestMap: "Ascent", budget: 220000,
+        players: buildRoster2027([
+            ["dgzin",    "Duelist",    "Jett, Neon, Hush",     96, 91, 95, 94, 71000],
+            ["cauanzin", "Initiator",  "Sova, Breach, Tejo",   95, 95, 95, 95, 70000],
+            ["pANcada",  "Controller", "Omen, Miks, Astra",    93, 96, 96, 97, 70000],
+            ["luk xo",   "Sentinel",   "Veto, Vyse, Cypher",   97, 95, 96, 98, 76000],
+            ["v1nny",    "Initiator",  "KAY/O, Gekko, Fade",   90, 96, 95, 93, 59000]
+        ])
+    },
+    {
+        id: "sen", name: "Sentinels", tag: "SEN", region: "Americas", tier: "PARTNER", bestMap: "Sunset", budget: 215000,
+        players: buildRoster2027([
+            ["zekken",   "Duelist",    "Raze, Neon, Jett",     97, 93, 95, 95, 75000],
+            ["N4RRATE",  "Initiator",  "Fade, Sova, Gekko",    95, 93, 93, 94, 67000],
+            ["bang",     "Controller", "Omen, Astra, Viper",   93, 94, 94, 95, 64000],
+            ["johnqt",   "Sentinel",   "Cypher, Veto, Vyse",   91, 97, 96, 96, 68000],
+            ["Zellsis",  "Initiator",  "KAY/O, Breach, Vyse",  90, 94, 96, 94, 60000]
+        ])
+    },
+    {
+        id: "g2", name: "G2 Esports", tag: "G2", region: "Americas", tier: "PARTNER", bestMap: "Abyss", budget: 210000,
+        players: buildRoster2027([
+            ["jawgemo", "Duelist",    "Raze, Hush, Waylay",   96, 92, 94, 94, 69000],
+            ["trent",   "Initiator",  "Tejo, Sova, Fade",     94, 95, 94, 94, 66000],
+            ["valyn",   "Controller", "Omen, Astra, Miks",    92, 97, 96, 95, 68000],
+            ["JonahP",  "Initiator",  "KAY/O, Breach, Viper", 91, 95, 94, 94, 61000],
+            ["leaf",    "Sentinel",   "Veto, Cypher, Chamber",95, 94, 94, 95, 68000]
+        ])
+    },
+    {
+        id: "nrg", name: "NRG", tag: "NRG", region: "Americas", tier: "PARTNER", bestMap: "Bind", budget: 200000,
+        players: buildRoster2027([
+            ["mada",   "Duelist",    "Jett, Raze, Waylay",   94, 90, 91, 91, 61000],
+            ["Ethan",  "Initiator",  "KAY/O, Skye, Breach",  92, 96, 95, 95, 66000],
+            ["s0m",    "Controller", "Omen, Clove, Harbor",  94, 94, 93, 94, 65000],
+            ["brawk",  "Initiator",  "Sova, Gekko, Tejo",    92, 92, 92, 92, 57000],
+            ["FNS",    "Sentinel",   "Killjoy, Cypher, Vyse",86, 98, 96, 93, 58000]
+        ])
+    },
+    {
+        id: "lev", name: "Leviatán", tag: "LEV", region: "Americas", tier: "PARTNER", bestMap: "Lotus", budget: 200000,
+        players: buildRoster2027([
+            ["Demon1",  "Duelist",    "Jett, Iso, Chamber",   97, 92, 95, 96, 73000],
+            ["kiNgg",   "Controller", "Viper, Omen, Miks",    94, 96, 95, 95, 69000],
+            ["C0M",     "Initiator",  "Sova, Fade, Gekko",    90, 94, 94, 95, 61000],
+            ["tex",     "Sentinel",   "Chamber, Killjoy, Veto",94, 91, 92, 93, 62000],
+            [" Rossy",  "Initiator",  "KAY/O, Breach, Skye",  91, 93, 92, 92, 57000]
+        ])
+    },
+    {
+        id: "100t", name: "100 Thieves", tag: "100T", region: "Americas", tier: "PARTNER", bestMap: "Bind", budget: 195000,
+        players: buildRoster2027([
+            ["Cryocells","Duelist",   "Jett, Chamber, Iso",   95, 91, 92, 93, 66000],
+            ["Asuna",   "Duelist",    "Raze, KAY/O, Gekko",   93, 92, 93, 91, 61000],
+            ["eeiu",    "Initiator",  "Fade, Sova, Tejo",     93, 95, 94, 95, 64000],
+            ["zander",  "Controller", "Omen, Astra, Viper",   92, 94, 93, 93, 60000],
+            ["Boostio", "Sentinel",   "Killjoy, Cypher, Veto",90, 96, 95, 93, 62000]
+        ])
+    },
+    {
+        id: "kru", name: "KRÜ Esports", tag: "KRU", region: "Americas", tier: "PARTNER", bestMap: "Haven", budget: 185000,
+        players: buildRoster2027([
+            ["keznit",  "Duelist",    "Raze, Jett, Reyna",    96, 90, 93, 94, 67000],
+            ["Mazino",  "Initiator",  "KAY/O, Harbor, Breach",92, 94, 93, 93, 60000],
+            ["Melser",  "Controller", "Omen, Astra, Viper",   90, 94, 94, 94, 58000],
+            ["Shyy",    "Sentinel",   "Killjoy, Cypher, Vyse",92, 92, 92, 93, 58000],
+            ["adverso", "Initiator",  "Sova, Fade, Tejo",     90, 92, 91, 91, 54000]
+        ])
+    },
+    {
+        id: "mibr", name: "MIBR", tag: "MIBR", region: "Americas", tier: "PARTNER", bestMap: "Sunset", budget: 195000,
+        players: buildRoster2027([
+            ["aspas",   "Duelist",    "Jett, Raze, Waylay",   99, 94, 96, 98, 82000],
+            ["nzr",     "Initiator",  "Sova, Breach, KAY/O",  91, 94, 93, 93, 59000],
+            ["cortezia","Sentinel",   "Cypher, Vyse, Killjoy",93, 91, 91, 92, 57000],
+            ["xenom",   "Controller", "Omen, Astra, Clove",   92, 92, 91, 92, 56000],
+            ["artzin",  "Initiator",  "Gekko, KAY/O, Tejo",   91, 92, 91, 91, 55000]
+        ])
+    },
+    {
+        id: "c9_open", name: "Cloud9 (Open Qualifier)", tag: "C9", region: "Americas", tier: "OPEN", bestMap: "Lotus", budget: 80000,
+        players: buildRoster2027([
+            ["OXY",     "Duelist",    "Jett, Raze, Neon",     96, 89, 91, 92, 65000],
+            ["Xeppaa",  "Initiator",  "KAY/O, Skye, Fade",    91, 92, 91, 91, 55000],
+            ["v1c",     "Controller", "Omen, Clove, Astra",   92, 92, 91, 92, 55000],
+            ["neT",     "Sentinel",   "Viper, Killjoy, Cypher",90, 93, 92, 92, 53000],
+            ["mitch",   "Initiator",  "Sova, Breach, Killjoy",89, 94, 93, 92, 53000]
+        ])
+    },
+
+    // ==================== VCT EMEA (8 PARTNER + 2 OPEN CHALLENGERS) ====================
+    {
+        id: "fnc", name: "Fnatic", tag: "FNC", region: "EMEA", tier: "PARTNER", bestMap: "Lotus", budget: 215000,
+        players: buildRoster2027([
+            ["kaajak",    "Duelist",    "Jett, Yoru, Waylay",   95, 90, 92, 92, 64000],
+            ["Chronicle", "Initiator",  "Sova, Breach, Viper",  94, 97, 96, 96, 72000],
+            ["Leo",       "Initiator",  "Fade, Sova, Skye",     94, 98, 97, 98, 75000],
+            ["Boaster",   "Controller", "Omen, Astra, Brimstone",86, 99, 96, 93, 62000],
+            ["Alfajer",   "Sentinel",   "Killjoy, Cypher, Iso", 98, 93, 95, 97, 76000]
+        ])
+    },
+    {
+        id: "vit", name: "Team Vitality (Á Quân TG)", tag: "VIT", region: "EMEA", tier: "PARTNER", bestMap: "Bind", budget: 215000,
+        players: buildRoster2027([
+            ["Derke",    "Duelist",    "Jett, Raze, Waylay",   97, 93, 95, 95, 74000],
+            ["Less",     "Sentinel",   "Viper, Killjoy, Cypher",96, 95, 95, 97, 74000],
+            ["trexx",    "Initiator",  "Sova, Fade, Gekko",    94, 94, 93, 94, 65000],
+            ["Sayf",     "Initiator",  "KAY/O, Tejo, Skye",    94, 95, 94, 94, 66000],
+            ["Kicks",    "Controller", "Omen, Clove, Astra",   91, 93, 92, 92, 58000]
+        ])
+    },
+    {
+        id: "th", name: "Team Heretics", tag: "TH", region: "EMEA", tier: "PARTNER", bestMap: "Sunset", budget: 210000,
+        players: buildRoster2027([
+            ["MiniBoo", "Duelist",    "Neon, Raze, Yoru",     96, 91, 93, 93, 69000],
+            ["RieNs",   "Initiator",  "Sova, Fade, Gekko",    95, 94, 94, 95, 68000],
+            ["Wo0t",    "Initiator",  "KAY/O, Jett, Tejo",    96, 93, 94, 95, 70000],
+            ["Boo",     "Controller", "Omen, Astra, Viper",   89, 96, 95, 94, 61000],
+            ["benjyfishy","Sentinel", "Cypher, Killjoy, Vyse",94, 93, 95, 96, 66000]
+        ])
+    },
+    {
+        id: "tl", name: "Team Liquid", tag: "TL", region: "EMEA", tier: "PARTNER", bestMap: "Ascent", budget: 195000,
+        players: buildRoster2027([
+            ["Keiko",   "Duelist",    "Jett, Raze, Omen",     94, 91, 92, 93, 62000],
+            ["nAts",    "Sentinel",   "Cypher, Viper, Veto",  94, 97, 97, 98, 72000],
+            ["paTiTek", "Initiator",  "KAY/O, Gekko, Breach", 91, 93, 94, 93, 58000],
+            ["kamo",    "Duelist",    "Waylay, Yoru, Jett",   94, 89, 90, 91, 59000],
+            ["kamyk",   "Controller", "Omen, Astra, Miks",    91, 92, 92, 92, 56000]
+        ])
+    },
+    {
+        id: "kc", name: "Karmine Corp", tag: "KC", region: "EMEA", tier: "PARTNER", bestMap: "Abyss", budget: 195000,
+        players: buildRoster2027([
+            ["marteen",  "Duelist",    "Jett, Yoru, Neon",     95, 90, 92, 92, 63000],
+            ["SUYGETSU", "Sentinel",   "Cypher, Veto, Viper",  95, 94, 94, 96, 67000],
+            ["avez",     "Initiator",  "Breach, KAY/O, Gekko", 92, 92, 91, 91, 56000],
+            ["Elite",    "Sentinel",   "Killjoy, Vyse, Cypher",92, 91, 91, 92, 56000],
+            ["Saadhak",  "Controller", "Omen, KAY/O, Viper",   89, 99, 98, 96, 68000]
+        ])
+    },
+    {
+        id: "fut", name: "FUT Esports", tag: "FUT", region: "EMEA", tier: "PARTNER", bestMap: "Bind", budget: 190000,
+        players: buildRoster2027([
+            ["xeus",      "Duelist",    "Jett, Raze, Iso",      96, 90, 92, 93, 64000],
+            ["cNed",      "Duelist",    "Jett, Chamber, Yoru",  95, 91, 92, 93, 63000],
+            ["qRaxs",     "Initiator",  "KAY/O, Gekko, Fade",   92, 92, 92, 92, 57000],
+            ["ATA KAPTAN","Controller", "Omen, Viper, Brimstone",91, 94, 93, 94, 59000],
+            ["yetujey",   "Sentinel",   "Cypher, Killjoy, Veto",94, 92, 93, 94, 61000]
+        ])
+    },
+    {
+        id: "bbl", name: "BBL Esports", tag: "BBL", region: "EMEA", tier: "PARTNER", bestMap: "Ascent", budget: 185000,
+        players: buildRoster2027([
+            ["LewN",    "Duelist",    "Jett, Neon, Hush",     94, 90, 91, 91, 60000],
+            ["Jamppi",  "Initiator",  "Sova, KAY/O, Breach",  92, 95, 94, 93, 61000],
+            ["PROFEK",  "Controller", "Omen, Astra, Clove",   92, 92, 92, 92, 57000],
+            ["sociablEE","Initiator", "Fade, Tejo, Skye",     91, 91, 91, 91, 54000],
+            ["chiwa",   "Sentinel",   "Cypher, Vyse, Killjoy",93, 92, 92, 93, 58000]
+        ])
+    },
+    {
+        id: "m8", name: "Gentle Mates", tag: "M8", region: "EMEA", tier: "PARTNER", bestMap: "Haven", budget: 185000,
+        players: buildRoster2027([
+            ["Click",   "Duelist",    "Jett, Raze, Waylay",   93, 89, 90, 91, 56000],
+            ["Zyppan",  "Initiator",  "Raze, KAY/O, Fade",    93, 92, 92, 92, 59000],
+            ["RobbieBk","Initiator",  "Sova, Breach, Skye",   90, 94, 93, 92, 55000],
+            ["kAdavra", "Controller", "Omen, Viper, Astra",   91, 92, 91, 92, 55000],
+            ["Minny",   "Sentinel",   "Killjoy, Cypher, Veto",92, 91, 91, 92, 56000]
+        ])
+    },
+    {
+        id: "navi_open", name: "NAVI (Open Qualifier)", tag: "NAVI", region: "EMEA", tier: "OPEN", bestMap: "Ascent", budget: 80000,
+        players: buildRoster2027([
+            ["koalanoob","Duelist",   "Jett, Omen, Raze",     93, 90, 91, 92, 57000],
+            ["Shao",    "Controller", "Omen, Fade, Astra",    94, 95, 95, 97, 65000],
+            ["ANGE1",   "Controller", "Omen, Brimstone, Viper",87, 97, 95, 91, 54000],
+            ["hiro",    "Sentinel",   "Cypher, Killjoy, Fade",93, 92, 93, 94, 59000],
+            ["Ruxic",   "Initiator",  "KAY/O, Sova, Breach",  92, 91, 91, 91, 55000]
+        ])
+    },
+
+    // ==================== VCT CHINA (8 PARTNER + 2 GUEST VISITOR) ====================
+    {
+        id: "edg", name: "EDward Gaming", tag: "EDG", region: "China", tier: "PARTNER", bestMap: "Sunset", budget: 215000,
+        players: buildRoster2027([
+            ["ZmjjKK",  "Duelist",    "Jett, Neon, Raze",     98, 92, 96, 97, 79000],
+            ["S1Mon",   "Initiator",  "KAY/O, Breach, Fade",  90, 95, 94, 93, 60000],
+            ["Smoggy",  "Controller", "Omen, Clove, Astra",   94, 94, 95, 95, 66000],
+            ["CHICHOO", "Sentinel",   "Cypher, Viper, Veto",  94, 95, 96, 97, 69000],
+            ["nobody",  "Initiator",  "Sova, Tejo, Gekko",    91, 95, 94, 94, 62000]
+        ])
+    },
+    {
+        id: "blg", name: "Bilibili Gaming", tag: "BLG", region: "China", tier: "PARTNER", bestMap: "Lotus", budget: 195000,
+        players: buildRoster2027([
+            ["whzy",     "Duelist",    "Raze, Jett, Neon",     95, 90, 93, 93, 65000],
+            ["Knight",   "Initiator",  "Fade, Gekko, Sova",    92, 92, 92, 92, 58000],
+            ["Levius",   "Sentinel",   "Cypher, Vyse, Killjoy",92, 91, 92, 92, 57000],
+            ["nephh",    "Initiator",  "KAY/O, Breach, Skye",  91, 94, 93, 92, 58000],
+            ["rushia",   "Controller", "Omen, Viper, Miks",    91, 92, 91, 92, 55000]
+        ])
+    },
+    {
+        id: "te", name: "Trace Esports", tag: "TE", region: "China", tier: "PARTNER", bestMap: "Bind", budget: 190000,
+        players: buildRoster2027([
+            ["Kai",      "Duelist",    "Jett, Chamber, Waylay",94, 90, 92, 93, 61000],
+            ["FengF",    "Duelist",    "Raze, Cypher, Killjoy",93, 91, 92, 92, 59000],
+            ["heybay",   "Initiator",  "KAY/O, Viper, Breach", 90, 94, 94, 93, 58000],
+            ["LuoK1ng",  "Controller", "Omen, Astra, Brimstone",92, 93, 93, 94, 59000],
+            ["biank",    "Initiator",  "Sova, Fade, Tejo",     92, 93, 92, 93, 58000]
+        ])
+    },
+    {
+        id: "xlg", name: "Xi Lai Gaming", tag: "XLG", region: "China", tier: "PARTNER", bestMap: "Haven", budget: 185000,
+        players: buildRoster2027([
+            ["Rarga",    "Duelist",    "Jett, Neon, Raze",     95, 89, 92, 92, 62000],
+            ["happywei", "Sentinel",   "Cypher, Vyse, Viper",  93, 92, 92, 93, 58000],
+            ["Viva",     "Initiator",  "Sova, Fade, Tejo",     91, 93, 92, 92, 56000],
+            ["coconut",  "Initiator",  "Breach, KAY/O, Gekko", 90, 92, 91, 91, 53000],
+            ["MarT1n",   "Controller", "Omen, Astra, Clove",   91, 92, 91, 91, 54000]
+        ])
+    },
+    {
+        id: "jdg", name: "JD Gaming", tag: "JDG", region: "China", tier: "PARTNER", bestMap: "Ascent", budget: 190000,
+        players: buildRoster2027([
+            ["stew",     "Duelist",    "Yoru, Jett, Waylay",   95, 90, 91, 92, 62000],
+            ["jkuro",    "Controller", "Omen, Viper, Astra",   92, 92, 92, 92, 57000],
+            ["Z1yan",    "Sentinel",   "Cypher, Killjoy, Veto",92, 91, 91, 92, 56000],
+            ["MrCANI",   "Initiator",  "Sova, Breach, KAY/O",  90, 92, 91, 91, 54000],
+            ["Babyblue", "Initiator",  "Fade, Gekko, Tejo",    91, 91, 91, 91, 54000]
+        ])
+    },
+    {
+        id: "ag", name: "All Gamers", tag: "AG", region: "China", tier: "PARTNER", bestMap: "Pearl", budget: 180000,
+        players: buildRoster2027([
+            ["Spitfires","Duelist",    "Jett, Raze, Neon",     92, 89, 90, 90, 54000],
+            ["deLb",     "Sentinel",   "Cypher, Killjoy, Vyse",92, 91, 91, 92, 55000],
+            ["K1ra",     "Controller", "Omen, Astra, Miks",    91, 91, 90, 91, 53000],
+            ["bunt",     "Initiator",  "Sova, Fade, Skye",     90, 91, 90, 90, 52000],
+            ["monk",     "Initiator",  "KAY/O, Breach, Gekko", 89, 92, 91, 90, 51000]
+        ])
+    },
+    {
+        id: "tyloo", name: "TYLOO", tag: "TYL", region: "China", tier: "PARTNER", bestMap: "Bind", budget: 180000,
+        players: buildRoster2027([
+            ["Ninebody", "Duelist",    "Jett, Raze, Iso",      93, 89, 90, 91, 56000],
+            ["hfmi0dzjc9z7","Initiator","Sova, Tejo, Fade",    92, 91, 90, 91, 55000],
+            ["Eren",     "Controller", "Omen, Viper, Clove",   91, 91, 91, 91, 53000],
+            ["slowly",   "Initiator",  "KAY/O, Breach, Skye",  91, 92, 92, 92, 55000],
+            ["Coldfish", "Sentinel",   "Killjoy, Cypher, Veto",90, 91, 90, 91, 52000]
+        ])
+    },
+    {
+        id: "wbg", name: "Weibo Gaming", tag: "WBG", region: "China", tier: "PARTNER", bestMap: "Haven", budget: 185000,
+        players: buildRoster2027([
+            ["Life",     "Duelist",    "Jett, Neon, Yoru",     95, 88, 91, 92, 62000],
+            ["BerLIN",   "Controller", "Omen, Harbor, Astra",  91, 96, 95, 93, 60000],
+            ["ayoM",     "Initiator",  "Sova, Fade, Breach",   91, 91, 91, 91, 54000],
+            ["pl1xx",    "Initiator",  "KAY/O, Gekko, Skye",   91, 92, 91, 91, 54000],
+            ["Yuicaw",   "Sentinel",   "Cypher, Killjoy, Chamber",92, 91, 92, 92, 56000]
+        ])
+    },
+    {
+        id: "drg_guest", name: "Dragon Ranger Gaming (CN Guest)", tag: "DRG", region: "China", tier: "GUEST", bestMap: "Ascent", budget: 110000,
+        players: buildRoster2027([
+            ["vo0kashu", "Sentinel",   "Cypher, Veto, Chamber",96, 93, 94, 96, 68000],
+            ["TvirusLuke","Duelist",   "Jett, Raze, Waylay",   93, 89, 90, 91, 57000],
+            ["Nicc",     "Initiator",  "KAY/O, Breach, Gekko", 90, 93, 92, 92, 55000],
+            ["Shion7",   "Initiator",  "Sova, Fade, Tejo",     91, 91, 91, 91, 53000],
+            ["Cangshu",  "Controller", "Omen, Viper, Astra",   90, 92, 91, 91, 53000]
+        ])
+    },
+    {
+        id: "nova_guest", name: "Nova Esports (CN Guest)", tag: "NOVA", region: "China", tier: "GUEST", bestMap: "Lotus", budget: 110000,
+        players: buildRoster2027([
+            ["SWERL",    "Duelist",    "Raze, Jett, Neon",     95, 89, 92, 92, 62000],
+            ["cb",       "Initiator",  "Sova, Fade, Gekko",    92, 91, 91, 91, 55000],
+            ["GuanG",    "Sentinel",   "Cypher, Killjoy, Vyse",92, 91, 91, 92, 55000],
+            ["o0o0o",    "Initiator",  "KAY/O, Breach, Tejo",  90, 92, 91, 91, 53000],
+            ["OBONE",    "Controller", "Omen, Astra, Viper",   90, 92, 91, 91, 53000]
+        ])
+    }
+];
+
+// Ghi đè kho dữ liệu đội tuyển bằng toàn bộ 38 đội VCT 2027 (32 Partner + 6 Open/Guest nổi bật)
+VCT_2026_TEAMS.length = 0;
+ALL_VCT_2027_TEAMS.forEach(t => VCT_2026_TEAMS.push(t));
+
+// =========================================================================
+// 3. NÂNG CẤP MODAL CHỌN ĐỘI: HIỂN THỊ 32 PARTNER + NÚT TẠO ĐỘI KHỞI NGHIỆP TIER 2 (OPEN QUALIFIER)
+// =========================================================================
+renderFranchiseModal = function(regionFilter) {
+    const grid = document.getElementById('franchise-selection-grid');
+    if (!grid) return;
+
+    const list = regionFilter === 'ALL'
+        ? VCT_2026_TEAMS
+        : (regionFilter === 'OPEN_ONLY' ? VCT_2026_TEAMS.filter(t => t.tier !== 'PARTNER') : VCT_2026_TEAMS.filter(t => t.region === regionFilter));
+
+    // Thẻ Đặc Biệt đầu tiên: TỰ TẠO CLB KHỞI NGHIỆP TỪ VÒNG LOẠI MỞ (ROAD TO VCT • TIER 2 -> CHAMPIONS)
+    const customOpenCardHtml = `
+        <div class="team-pick-card" style="border:2px dashed var(--val-gold); background:linear-gradient(180deg, #1b2418 0%, #111922 100%);" onclick="startCustomOpenQualifierClub()">
+            <div>
+                <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <span class="role-tag" style="background:var(--val-gold); color:#000;">🚀 CHẾ ĐỘ KHỞI NGHIỆP TIER 2</span>
+                    <strong style="color:var(--val-cyan);">~85.0 OVR</strong>
+                </div>
+                <h3 style="color:#fff; margin:8px 0;">+ TẠO ĐỘI OPEN QUALIFIER MỚI</h3>
+                <p style="font-size:0.79rem; color:#dce6f0; margin-bottom:8px;">
+                    Tự đặt tên CLB & chọn khu vực (ví dụ Việt Nam / Pacific). Khởi đầu với <strong>$45,000</strong> từ Vòng Loại Mở, săn thưởng nóng Riot: <strong>+$100K</strong> (lên Kickoff), <strong>+$200K</strong> (lên Masters), <strong>+$400K</strong> (lên Champions)!
+                </p>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:var(--val-gold); border-top:1px solid rgba(229,184,75,0.3); padding-top:7px; font-weight:800;">
+                <span>Vốn khởi điểm: $45,000</span>
+                <span>Bấm để Khởi Nghiệp →</span>
+            </div>
+        </div>
+    `;
+
+    const teamCardsHtml = list.map(t => {
+        const isPartner = t.tier === "PARTNER";
+        const badgeBg = isPartner ? "var(--val-red)" : (t.tier === "GUEST" ? "#8c7ae6" : "#e67e22");
+        const tierLabel = isPartner ? `VCT ${t.region} PARTNER` : (t.tier === "GUEST" ? `VCT CN GUEST` : `OPEN QUALIFIER (${t.region})`);
+        return `
+            <div class="team-pick-card" onclick="selectFranchiseTeam('${t.id}')">
+                <div>
+                    <div style="display:flex; justify-content:space-between; align-items:center;">
+                        <span class="role-tag" style="background:${badgeBg};">${tierLabel}</span>
+                        <strong style="color:var(--val-gold);">${calcRosterOVR(t.players, [])} OVR</strong>
+                    </div>
+                    <h3 style="color:white; margin:8px 0;">${t.name} (${t.tag})</h3>
+                    <p style="font-size:0.79rem; color:var(--val-teal); margin-bottom:8px;">${t.players.map(p => p.ign).join(', ')}</p>
+                </div>
+                <div style="display:flex; justify-content:space-between; font-size:0.75rem; color:#8c9fb3; border-top:1px solid var(--val-border); padding-top:7px;">
+                    <span>Quỹ: $${t.budget.toLocaleString()}</span>
+                    <span>${isPartner ? 'Vào thẳng Kickoff' : 'Đấu từ Open (+Stipend)'}</span>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    grid.innerHTML = customOpenCardHtml + teamCardsHtml;
+};
+
+// Chọn Đội Partner (vào thẳng Stage 1: KICKOFF) hoặc Đội Open Qualifier có sẵn (bắt đầu từ Stage 0: OPEN_QUALIFIERS!)
+selectFranchiseTeam = function(id) {
+    const all = JSON.parse(JSON.stringify(VCT_2026_TEAMS));
+    const chosen = all.find(t => t.id === id);
+    if (!chosen) return;
+
+    const isOpenTeam = chosen.tier === "OPEN";
+    state = {
+        myTeamId: chosen.id,
+        myTeamName: chosen.name.replace(" (Open Qualifier)", "").replace(" (Open)", ""),
+        myTeamTag: chosen.tag,
+        myRegion: chosen.region,
+        myTeamTier: chosen.tier || "PARTNER", // PARTNER | GUEST | OPEN
+        budget: chosen.budget,
+        rp: isOpenTeam ? 90 : 180,
+        vctPoints: 0,
+        // Đội Partner/Guest được đặc cách vào thẳng Kickoff (index 1); Đội Open phải leo từ Open Qualifiers (index 0)!
+        stageIndex: isOpenTeam ? 0 : 1,
+        stageMatchesPlayed: 0,
+        kickoffStrikes: 0,
+        transferWindowOpen: true,
+        vodAnalyzed: false,
+        roster: chosen.players,
+        aiTeams: all.filter(t => t.id !== id).map(t => ({ ...t, wins: 0, losses: 0, pts: 0 })),
+        skins: JSON.parse(JSON.stringify(DEFAULT_SKINS)),
+        ourRecord: { wins: 0, losses: 0 },
+        stipendsEarnedTotal: 0,
+        match: null
+    };
+
+    document.getElementById('team-select-modal').style.display = 'none';
+    saveGameData();
+    renderAll();
+    setupNewMatch();
+};
+
+// Tự tạo Đội Tuyển Open Qualifier Của Riêng Bạn (Ví dụ đội Việt Nam / Challengers leo lên VCT)
+function startCustomOpenQualifierClub() {
+    const clubName = prompt("Nhập tên Đội Tuyển Khởi Nghiệp của bạn (Ví dụ: Fancy United, Saigon Phantom, Rapid Lofi...):", "Fancy United Esports");
+    if (!clubName) return;
+    const clubTag = prompt("Nhập Mã Tag viết tắt (2-4 ký tự, ví dụ: FCY, SGP, VNM):", "FCY") || "OPEN";
+    const regInput = prompt("Chọn khu vực đăng ký Vòng loại Mở (Nhập: Pacific, Americas, EMEA hoặc China):", "Pacific") || "Pacific";
+    const validReg = ["Pacific", "Americas", "EMEA", "China"].find(r => r.toLowerCase() === regInput.trim().toLowerCase()) || "Pacific";
+
+    const customRoster = buildRoster2027([
+        [`${clubTag}_Ace`,     "Duelist",    "Jett, Raze, Waylay",   87, 84, 85, 86, 22000],
+        [`${clubTag}_Flash`,   "Initiator",  "KAY/O, Breach, Tejo",  85, 86, 85, 85, 20000],
+        [`${clubTag}_Recon`,   "Initiator",  "Sova, Fade, Gekko",    85, 87, 86, 85, 20000],
+        [`${clubTag}_Smoke`,   "Controller", "Omen, Viper, Miks",    84, 87, 86, 86, 20000],
+        [`${clubTag}_Anchor`,  "Sentinel",   "Cypher, Killjoy, Veto",86, 86, 85, 87, 21000]
+    ]);
+
+    const all = JSON.parse(JSON.stringify(VCT_2026_TEAMS));
+    state = {
+        myTeamId: "custom_open_club",
+        myTeamName: clubName.trim(),
+        myTeamTag: clubTag.trim().toUpperCase().slice(0, 4),
+        myRegion: validReg,
+        myTeamTier: "OPEN",
+        budget: 45000, // Ngân sách ít ỏi của đội Tier 2 tự lập, phải thắng vòng loại để lấy gói $100K - $400K của Riot!
+        rp: 80,
+        vctPoints: 0,
+        stageIndex: 0, // Bắt đầu từ Vòng Loại Mở (OPEN_QUALIFIERS)
+        stageMatchesPlayed: 0,
+        kickoffStrikes: 0,
+        transferWindowOpen: true,
+        vodAnalyzed: false,
+        roster: customRoster,
+        aiTeams: all.map(t => ({ ...t, wins: 0, losses: 0, pts: 0 })),
+        skins: JSON.parse(JSON.stringify(DEFAULT_SKINS)),
+        ourRecord: { wins: 0, losses: 0 },
+        stipendsEarnedTotal: 0,
+        match: null
+    };
+
+    document.getElementById('team-select-modal').style.display = 'none';
+    saveGameData();
+    renderAll();
+    setupNewMatch();
+}
+
+// =========================================================================
+// 4. LOGIC GIẢI NGÂN TIỀN HỖ TRỢ RIOT ($100,000 / $200,000 / $400,000) CHO ĐỘI OPEN QUALIFIER!
+// =========================================================================
+const _vct27OrigUpdateHeader = updateHeader;
+updateHeader = function() {
+    _vct27OrigUpdateHeader();
+    if (!state) return;
+    const tierBadge = document.getElementById('ui-lives-badge');
+    const stg = getCurrentStageObj();
+    if (tierBadge) {
+        if (stg.id === "KICKOFF") {
+            tierBadge.innerText = `${state.myTeamTier === 'OPEN' ? '🚀 OPEN' : '⭐ PARTNER'} • Kickoff: ${state.kickoffStrikes}/3 Thua`;
+        } else {
+            tierBadge.innerText = `${state.myTeamTier === 'OPEN' ? '🚀 ĐỘI OPEN QUALIFIER' : '⭐ VCT PARTNER'} (${state.myRegion})`;
+        }
+    }
+};
+
+// Theo dõi khoảnh khắc chuyển giao Chặng Giải Đấu (Stage Promotion) để trao Gói Hỗ Trợ Tài Chính Riot Games ($100K / $200K / $400K)!
+const _vct27OrigCheckBo3 = checkBo3SeriesCompletion;
+checkBo3SeriesCompletion = function() {
+    const m = state?.match;
+    const prevStageIdx = state ? state.stageIndex : 0;
+    const prevStageObj = getCurrentStageObj();
+    const wasFinished = m ? m.seriesFinished : true;
+
+    const result = _vct27OrigCheckBo3();
+
+    if (m && !wasFinished && m.seriesFinished && state) {
+        const weWonSeries = m.seriesScoreUs > m.seriesScoreThem;
+
+        // 1. Nếu là Đội Partner thì khi hết Champions Austin quay vòng mùa mới sẽ vào thẳng Kickoff (index 1), còn đội Open quay về đấu Open Qualifiers (index 0)
+        if (prevStageObj.id === "CHAMPIONS_AUSTIN" && state.stageIndex === 0 && state.myTeamTier !== "OPEN") {
+            state.stageIndex = 1;
+        }
+
+        // 2. NẾU ĐỘI OPEN QUALIFIER VỪA THĂNG HẠNG QUA CHẶNG MỚI -> TRAO THƯỞNG STIPEND CHUẨN RIOT ($100,000 / $200,000 / $400,000)!
+        if (state.stageIndex > prevStageIdx && weWonSeries && state.myTeamTier === "OPEN" && prevStageObj.stipendReward > 0) {
+            const grant = prevStageObj.stipendReward;
+            state.budget += grant;
+            state.stipendsEarnedTotal = (state.stipendsEarnedTotal || 0) + grant;
+            addLog(`🏆 <strong>RIOT OPEN QUALIFIER STIPEND!</strong> Chúc mừng đội tuyển Open <strong>${state.myTeamName}</strong> giành vé dự <strong>${prevStageObj.nextMilestoneName}</strong> — Riot Games giải ngân nóng <strong style="color:var(--val-green);">+$${grant.toLocaleString()} USD</strong> vào ngân sách CLB!`, 'log-win');
+        }
+
+        // 3. Nếu Đội Open bị thua ở vòng Open Qualifiers (0W-2L) -> Vẫn được làm lại ở chu kỳ Open Qualifier tiếp theo thay vì kẹt game
+        if (prevStageObj.id === "OPEN_QUALIFIERS" && state.stageIndex > prevStageIdx && !weWonSeries && state.ourRecord.wins === 0) {
+            state.stageIndex = 0;
+            addLog(`⚠️ <strong>THẤT BẠI Ở VÒNG LOẠI MỞ:</strong> Đội chưa đủ trận thắng để lên Kickoff. Hãy củng cố lực lượng thử sức lại ở chu kỳ Vòng loại Mở kế tiếp!`, 'log-loss');
+        }
+
+        saveGameData();
+        updateHeader();
+    }
+    return result;
+};
+
+// Cập nhật ngay hiển thị trên màn hình hiện tại
+if (state) {
+    if (!state.myTeamTier) state.myTeamTier = "PARTNER";
+    renderAll();
+}
+// =========================================================================
+// 19. MODULE HIỂN THỊ RÕ RÀNG CHIÊU THỨC AGENT (C / Q / E / X ICONS, CHARGES,
+//     CLICK TUNG CHIÊU THỦ CÔNG, HIỆU ỨNG MOLLY/RECON/FLASH & ICON TRÊN SA BÀN 2D)
+// =========================================================================
+
+const ABILITY_DATA_CACHE = {}; // { "jett": { C: {name, icon, img}, Q: {...}, E: {...}, X: {...} } }
+
+// Dữ liệu tên chiêu dự phòng chuẩn 30 Đặc Vụ nếu mạng chậm chưa tải kịp API
+const FALLBACK_AGENT_SKILLS = {
+    "Jett":      { C: "Cloudburst", Q: "Updraft", E: "Tailwind", X: "Blade Storm" },
+    "Raze":      { C: "Boom Bot", Q: "Blast Pack", E: "Paint Shells", X: "Showstopper" },
+    "Neon":      { C: "Fast Lane", Q: "Relay Bolt", E: "High Gear", X: "Overdrive" },
+    "Phoenix":   { C: "Blaze", Q: "Curveball", E: "Hot Hands", X: "Run It Back" },
+    "Reyna":     { C: "Leer", Q: "Devour", E: "Dismiss", X: "Empress" },
+    "Yoru":      { C: "Fakeout", Q: "Blindside", E: "Gatecrash", X: "Dimensional Drift" },
+    "Iso":       { C: "Contingency", Q: "Undercut", E: "Double Tap", X: "Kill Contract" },
+    "Waylay":    { C: "Refract", Q: "Saturate", E: "Light Speed", X: "Convergent Paths" },
+    "Hush":      { C: " Quiet Step", Q: "Void Flash", E: "Displacement", X: "Suspension" },
+    "Sova":      { C: "Owl Drone", Q: "Shock Bolt", E: "Recon Bolt", X: "Hunter's Fury" },
+    "Breach":    { C: "Aftershock", Q: "Flashpoint", E: "Fault Line", X: "Rolling Thunder" },
+    "Skye":      { C: "Regrowth", Q: "Trailblazer", E: "Guiding Light", X: "Seekers" },
+    "KAY/O":     { C: "FRAG/ment", Q: "FLASH/drive", E: "ZERO/point", X: "NULL/cmd" },
+    "Fade":      { C: "Prowler", Q: "Seize", E: "Haunt", X: "Nightfall" },
+    "Gekko":     { C: "Mosh Pit", Q: "Wingman", E: "Dizzy", X: "Thrash" },
+    "Tejo":      { C: "Stealth Drone", Q: "Special Delivery", E: "Guided Salvo", X: "Armageddon" },
+    "Omen":      { C: "Shrouded Step", Q: "Paranoia", E: "Dark Cover", X: "From the Shadows" },
+    "Viper":     { C: "Snake Bite", Q: "Poison Cloud", E: "Toxic Screen", X: "Viper's Pit" },
+    "Brimstone": { C: "Stim Beacon", Q: "Incendiary", E: "Sky Smoke", X: "Orbital Strike" },
+    "Astra":     { C: "Gravity Well", Q: "Nova Pulse", E: "Nebula", X: "Cosmic Divide" },
+    "Harbor":    { C: "Cascade", Q: "Cove", E: "High Tide", X: "Reckoning" },
+    "Clove":     { C: "Pick-Me-Up", Q: "Meddle", E: "Ruse", X: "Not Dead Yet" },
+    "Miks":      { C: "Sub-Bass", Q: "Echo Pulse", E: "Waveform Smoke", X: "Bassquake" },
+    "Sage":      { C: "Barrier Orb", Q: "Slow Orb", E: "Healing Orb", X: "Resurrection" },
+    "Cypher":    { C: "Trapwire", Q: "Cyber Cage", E: "Spycam", X: "Neural Theft" },
+    "Killjoy":   { C: "Nanoswarm", Q: "Alarmbot", E: "Turret", X: "Lockdown" },
+    "Chamber":   { C: "Trademark", Q: "Headhunter", E: "Rendezvous", X: "Tour De Force" },
+    "Deadlock":  { C: "GravNet", Q: "Sonic Sensor", E: "Barrier Mesh", X: "Annihilation" },
+    "Vyse":      { C: "Razorvine", Q: "Shear", E: "Arc Rose", X: "Steel Garden" },
+    "Veto":      { C: "Interceptor", Q: "Null Field", E: "Aegis Gate", X: "Evolution" }
+};
+
+// 1. Tải toàn bộ Icon & Tên chính thức của 4 Kỹ năng (C, Q, E, X) từ Valorant-API để vẽ lên Thẻ & Canvas
+async function hydrateAgentAbilityIcons() {
+    try {
+        const res = await fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true');
+        const json = await res.json();
+        if (!json.data) return;
+
+        json.data.forEach(a => {
+            const key = a.displayName.toLowerCase();
+            const map = {};
+            (a.abilities || []).forEach(ab => {
+                let slot = null;
+                if (ab.slot === "Grenade") slot = "C";
+                else if (ab.slot === "Ability1") slot = "Q";
+                else if (ab.slot === "Ability2") slot = "E";
+                else if (ab.slot === "Ultimate") slot = "X";
+                if (!slot) return;
+
+                const img = new Image();
+                img.crossOrigin = "anonymous";
+                if (ab.displayIcon) img.src = ab.displayIcon;
+
+                map[slot] = {
+                    name: ab.displayName || slot,
+                    icon: ab.displayIcon || "",
+                    img: img
+                };
+            });
+            ABILITY_DATA_CACHE[key] = map;
+        });
+
+        if (state?.match && document.getElementById('sim-section')?.style.display !== 'none') {
+            renderFM27SidePanels();
+        }
+    } catch (err) {
+        console.warn("Dùng bộ tên chiêu thức dự phòng:", err);
+    }
+}
+
+function getAgentSkillMeta(agentName, slot) {
+    const lower = (agentName || "Jett").toLowerCase();
+    const apiData = ABILITY_DATA_CACHE[lower]?.[slot];
+    const fbName = FALLBACK_AGENT_SKILLS[agentName]?.[slot] || `${agentName} ${slot}`;
+    return {
+        name: apiData?.name || fbName,
+        icon: apiData?.icon || "",
+        img: apiData?.img || null
+    };
+}
+
+// 2. Cấp phát số lượng Kỹ năng C / Q / E thực tế dựa trên số tiền mua đồ đầu mỗi hiệp!
+function initRoundAbilityCharges(m) {
+    if (!m) return;
+    const assignForList = (list) => {
+        list.forEach(p => {
+            // Chiêu E (Signature Ability) luôn được miễn phí tối đa 1-2 lượt theo hệ tướng
+            const maxE = (p.role === "Controller" || p.agent === "Jett") ? 2 : 1;
+            const richUtil = (p._utilSpent >= 300) || (p.creds >= 1200) || (getWeaponInfo(p.weapon).tier >= 4);
+            const midUtil = (p._utilSpent >= 150) || (p.creds >= 400);
+
+            p.abilCharges = {
+                C: richUtil ? 1 : (midUtil ? 1 : 0),
+                Q: richUtil ? 2 : (midUtil ? 1 : 0),
+                E: maxE
+            };
+            p.abilMax = { C: 1, Q: 2, E: maxE };
+            p._recentCastSlot = null;
+            p._recentCastTimer = 0;
+            p._castBanner = null;
+        });
+    };
+    assignForList(m.playersState);
+    assignForList(m.oppPlayersState);
+}
+
+// Gắn thông báo nổi trên đầu Nút Tròn trên Sa bàn khi tung kỹ năng + Lưu lịch sử vừa bấm chiêu
+function announceSkillCastOnBoard(caster, slot, customTargetPt = null) {
+    const meta = getAgentSkillMeta(caster.agent, slot);
+    caster._recentCastSlot = slot;
+    caster._recentCastTimer = 2.2;
+    caster._castBanner = {
+        slot: slot,
+        name: meta.name,
+        img: meta.img,
+        timer: 2.6
+    };
+    if (slot !== "X" && caster.abilCharges && caster.abilCharges[slot] > 0) {
+        caster.abilCharges[slot]--;
+    }
+    return meta;
+}
+
+// 3. CHO PHÉP HLV BẤM TRỰC TIẾP VÀO Ô CHIÊU [C], [Q], [E], [X] TRÊN THẺ TUYỂN THỦ ĐỂ TUNG KỸ NĂNG THẬT LÊN SA BÀN!
+function coachTriggerAgentSkill(playerIdx, slot, event) {
+    if (event) event.stopPropagation();
+    const m = state?.match;
+    if (!m) return;
+    const caster = m.playersState[playerIdx];
+    if (!caster || !caster.alive) return;
+
+    if (slot === "X") {
+        coachManualCastUlt(playerIdx, event);
+        return;
+    }
+
+    if (m.phase !== "ACTION" && m.phase !== "POSTPLANT") {
+        setAssManAdvice(`💡 Đợi Hạ Rào bước vào hiệp đấu rồi bấm vào ô [${slot}] để ra lệnh cho ${caster.ign} tung "${getAgentSkillMeta(caster.agent, slot).name}"!`);
+        return;
+    }
+
+    if (!caster.abilCharges || caster.abilCharges[slot] <= 0) {
+        setAssManAdvice(`⚠️ ${caster.ign} đã dùng hết lượt kỹ năng [${slot}] trong hiệp này!`);
+        return;
+    }
+
+    castSpecificAgentSkillToBoard(m, caster, slot, true, true);
+}
+
+// Xử lý vật lý chuyên biệt cho từng loại chiêu C / Q / E của từng Đặc Vụ trên Sa bàn 2D!
+function castSpecificAgentSkillToBoard(m, caster, slot, isOurTeam, isManual = false) {
+    const graph = getMapGraph(m.pickedMap);
+    const siteKey = graph.sites[m.targetSite] || Object.values(graph.sites)[0];
+    const chokeKey = graph.chokes[m.targetSite] || siteKey;
+    const enemies = isOurTeam ? m.oppPlayersState : m.playersState;
+
+    // Chọn mục tiêu thông minh: Ưu tiên kẻ địch đang lộ diện gần nhất, nếu không có thì ném vào Site / Chokepoint
+    const visibleFoe = enemies.filter(e => e.alive && (!isOurTeam || e.isSpotted))
+        .sort((a, b) => Math.hypot(a.nx - caster.nx, a.ny - caster.ny) - Math.hypot(b.nx - caster.nx, b.ny - caster.ny))[0];
+
+    const baseTarget = visibleFoe
+        ? { x: visibleFoe.nx, y: visibleFoe.ny }
+        : (graph.nodes[m.spikePlanted ? siteKey : (isOurTeam && m.ourSide === "DEFENDER" ? chokeKey : siteKey)] || { x: 0.5, y: 0.35 });
+
+    const tx = Math.max(0.08, Math.min(0.92, baseTarget.x + (Math.random() * 0.03 - 0.015)));
+    const ty = Math.max(0.08, Math.min(0.92, baseTarget.y + (Math.random() * 0.03 - 0.015)));
+    const meta = announceSkillCastOnBoard(caster, slot);
+    playBeepSFX(true);
+
+    const skillLower = meta.name.toLowerCase();
+    let effectSummary = "";
+
+    // PHÂN LOẠI HIỆU ỨNG VẬT LÝ THEO ĐÚNG TÍNH CHẤT CHIÊU THỨC VALORANT:
+    // A. Chiêu Khói / Che tầm nhìn (Dark Cover, Cloudburst, Sky Smoke, Ruse, Nebula, Poison Cloud, Cyber Cage, Cove...)
+    if (slot === "E" && caster.role === "Controller" || ["cloudburst", "cyber cage", "cove", "poison cloud", "blaze", "fast lane", "high tide"].some(k => skillLower.includes(k))) {
+        m.utilityArcs.push({ x1: caster.nx, y1: caster.ny, x2: tx, y2: ty, prog: 0, col: isOurTeam ? "#00e5b0" : "#ff6b81", img: meta.img });
+        m.activeUtilities.push({
+            type: "SMOKE", x: tx, y: ty, r: 23, ttl: 14.5, maxTtl: 14.5,
+            col: isOurTeam ? "rgba(0, 229, 176, 0.34)" : "rgba(255, 70, 85, 0.32)",
+            border: isOurTeam ? "#00e5b0" : "#ff4655",
+            skillName: meta.name, skillImg: meta.img, casterIgn: caster.ign, slot
+        });
+        m.liveAdvantage += isOurTeam ? 1.2 : -1.2;
+        effectSummary = `phủ khói che kín tầm nhìn góc kê`;
+    }
+    // B. Chiêu Trinh sát / Dò vị trí (Recon Bolt, Haunt, Owl Drone,ZERO/point, Spycam, Trailblazer, Stealth Drone...)
+    else if (["recon", "haunt", "drone", "zero/point", "spycam", "trailblazer", "seekers", "echo"].some(k => skillLower.includes(k))) {
+        m.utilityArcs.push({ x1: caster.nx, y1: caster.ny, x2: tx, y2: ty, prog: 0, col: "#00f0ff", img: meta.img });
+        m.activeUtilities.push({
+            type: "RECON", x: tx, y: ty, r: 64, ttl: 3.8, maxTtl: 3.8,
+            skillName: meta.name, skillImg: meta.img, casterIgn: caster.ign, slot
+        });
+        let revealed = 0;
+        enemies.forEach((e, idx) => {
+            if (e.alive && Math.hypot(e.nx - tx, e.ny - ty) < 0.16) {
+                e.isSpotted = true;
+                if (isOurTeam) m.enemyGhosts[idx] = { nx: e.nx, ny: e.ny, age: 0, code: e.agentCode };
+                revealed++;
+            }
+        });
+        m.liveAdvantage += isOurTeam ? 1.4 : -1.4;
+        effectSummary = revealed > 0 ? `quét radar phát hiện <strong>${revealed} mục tiêu</strong> xuyên tường!` : `quét kiểm tra an toàn khu vực`;
+    }
+    // C. Chiêu Làm Mù / Làm Choáng (Curveball, Guiding Light, FLASH/drive, Paranoia, Blindside, Leer, Dizzy, Flashpoint, Fault Line, Nova Pulse, Relay Bolt...)
+    else if (["curveball", "guiding", "flash", "paranoia", "blindside", "leer", "dizzy", "arc rose", "fault", "nova", "relay", "void"].some(k => skillLower.includes(k))) {
+        m.utilityArcs.push({ x1: caster.nx, y1: caster.ny, x2: tx, y2: ty, prog: 0, col: "#fff799", img: meta.img });
+        m.activeUtilities.push({
+            type: "FLASH", x: tx, y: ty, r: 36, ttl: 1.7, maxTtl: 1.7,
+            skillName: meta.name, skillImg: meta.img, casterIgn: caster.ign, slot
+        });
+        let blinded = 0;
+        enemies.forEach(e => {
+            if (e.alive && Math.hypot(e.nx - tx, e.ny - ty) < 0.13) {
+                e.flashedTimer = 2.3;
+                blinded++;
+            }
+        });
+        m.liveAdvantage += isOurTeam ? 1.6 : -1.6;
+        effectSummary = blinded > 0 ? `nổ mù trắng màn hình <strong>${blinded} kẻ địch</strong>!` : `ép kẻ địch phải quay mặt né Flash`;
+    }
+    // D. Chiêu Lướt / Cơ động / Hồi phục / Cường hóa bản thân (Tailwind, Light Speed, Gatecrash, Dismiss, Devour, Healing Orb, Double Tap, Updraft...)
+    else if (["tailwind", "light speed", "gatecrash", "dismiss", "devour", "healing", "regrowth", "double tap", "pick-me-up", "updraft", "high gear", "rendezvous"].some(k => skillLower.includes(k))) {
+        if (skillLower.includes("heal") || skillLower.includes("regrowth") || skillLower.includes("devour") || skillLower.includes("pick-me-up")) {
+            const hurtAlly = (isOurTeam ? m.playersState : m.oppPlayersState).filter(a => a.alive && a.hp < 95).sort((a, b) => a.hp - b.hp)[0] || caster;
+            hurtAlly.hp = Math.min(100, hurtAlly.hp + 45);
+            effectSummary = `hồi phục +45 HP cho <strong>${hurtAlly.ign}</strong> (${hurtAlly.hp} HP)!`;
+        } else if (skillLower.includes("double tap")) {
+            caster.armor = Math.min(50, caster.armor + 25);
+            effectSummary = `bật khiên năng lượng chặn 1 lần sát thương!`;
+        } else {
+            // Lướt Dash mở góc nhanh hoặc rút lui tức thời
+            const dashAng = caster.lookAngle;
+            const walkable = getNavGrid(m.pickedMap);
+            const nx = Math.max(0.08, Math.min(0.92, caster.nx + Math.cos(dashAng) * 0.045));
+            const ny = Math.max(0.08, Math.min(0.92, caster.ny + Math.sin(dashAng) * 0.045));
+            if (!walkable || walkable[Math.floor(ny * GRID_N)]?.[Math.floor(nx * GRID_N)]) {
+                m.activeTracers.push({ x1: caster.nx, y1: caster.ny, x2: nx, y2: ny, col: "#00f0ff", ttl: 0.45 });
+                caster.nx = nx; caster.ny = ny;
+            }
+            effectSummary = `lướt cơ động đột phá cự ly cực nhanh!`;
+        }
+        m.activeUtilities.push({
+            type: "SELF_BUFF", x: caster.nx, y: caster.ny, r: 22, ttl: 1.8, maxTtl: 1.8,
+            col: "#00f0ff", skillName: meta.name, skillImg: meta.img, casterIgn: caster.ign, slot
+        });
+        m.liveAdvantage += isOurTeam ? 1.3 : -1.3;
+    }
+    // E. Chiêu Lựu đạn nổ / Molly lửa / Đốt góc nấp (Paint Shells, Nanoswarm, Snake Bite, Incendiary, FRAG/ment, Mosh Pit, Shock Bolt, Hot Hands, Aftershock, Seize, Razorvine...)
+    else {
+        m.utilityArcs.push({ x1: caster.nx, y1: caster.ny, x2: tx, y2: ty, prog: 0, col: "#ff7f50", img: meta.img });
+        m.activeUtilities.push({
+            type: "MOLLY", x: tx, y: ty, r: 24, ttl: 5.5, maxTtl: 5.5,
+            col: "rgba(255, 99, 72, 0.34)", border: "#ff6348",
+            skillName: meta.name, skillImg: meta.img, casterIgn: caster.ign, slot, isUs: isOurTeam
+        });
+        enemies.forEach(e => {
+            if (e.alive && Math.hypot(e.nx - tx, e.ny - ty) < 0.08) {
+                e.hp = Math.max(10, e.hp - 26);
+                triggerTacticalFallBack(e, m, !isOurTeam);
+            }
+        });
+        m.liveAdvantage += isOurTeam ? 1.4 : -1.4;
+        effectSummary = `ném sát thương đốt cháy góc nấp, ép địch bật ra ngoài!`;
+    }
+
+    const tagPrefix = isManual ? `🎯 <strong>HLV LỆNH [${slot}]:</strong>` : `✨ <strong>SKILL [${slot}]:</strong>`;
+    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> ${tagPrefix} <strong>${caster.ign} (${caster.agent})</strong> dùng <strong style="color:var(--val-cyan);">"${meta.name}"</strong> — ${effectSummary}`, isOurTeam ? 'log-info' : 'log-kill-them');
+    renderFM27SidePanels();
+}
+
+// 4. MÓC NỐI VÀO CÁC HÀM GỐC ĐỂ MỌI PHA NÉM ĐỒ TRONG TRẬN ĐỀU MANG ĐÚNG ICON & TÊN CHIÊU THỨC CỦA AGENT ĐÓ!
+const _abilOrigLaunch = launchActionFM27;
+launchActionFM27 = function() {
+    _abilOrigLaunch();
+    if (state?.match) {
+        initRoundAbilityCharges(state.match);
+        renderFM27SidePanels();
+    }
+};
+
+const _abilOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _abilOrigStartBuy();
+    if (state?.match) {
+        initRoundAbilityCharges(state.match);
+        renderFM27SidePanels();
+    }
+};
+
+// Gắn đúng Icon chiêu E của Controller / Initiator khi đội tự động ném gói đồ Execute Site!
+const _abilOrigCastLayered = castLayeredSiteUtilities;
+castLayeredSiteUtilities = function(m, siteKey) {
+    const prevLen = m.activeUtilities.length;
+    _abilOrigCastLayered(m, siteKey);
+
+    const atkList = (m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState).filter(p => p.alive);
+    const controller = atkList.find(p => p.role === "Controller") || atkList[0];
+    const initiator = atkList.find(p => p.role === "Initiator") || atkList[0];
+
+    for (let i = prevLen; i < m.activeUtilities.length; i++) {
+        const u = m.activeUtilities[i];
+        if (u.type === "SMOKE" && controller) {
+            const meta = announceSkillCastOnBoard(controller, "E");
+            u.skillName = meta.name; u.skillImg = meta.img; u.casterIgn = controller.ign; u.slot = "E";
+        } else if (u.type === "RECON" && initiator) {
+            const meta = announceSkillCastOnBoard(initiator, "E");
+            u.skillName = meta.name; u.skillImg = meta.img; u.casterIgn = initiator.ign; u.slot = "E";
+        } else if (u.type === "FLASH" && initiator) {
+            const meta = announceSkillCastOnBoard(initiator, "Q");
+            u.skillName = meta.name; u.skillImg = meta.img; u.casterIgn = initiator.ign; u.slot = "Q";
+        }
+    }
+    renderFM27SidePanels();
+};
+
+// Gắn Icon chiêu X khi bật Ultimate!
+const _abilOrigExecUlt = executeAgentUltimate;
+executeAgentUltimate = function(m, caster, isOurTeam, manualTrigger = false) {
+    const prevLen = m ? m.activeUtilities.length : 0;
+    const ok = _abilOrigExecUlt(m, caster, isOurTeam, manualTrigger);
+    if (ok && m && caster) {
+        const meta = announceSkillCastOnBoard(caster, "X");
+        for (let i = prevLen; i < m.activeUtilities.length; i++) {
+            m.activeUtilities[i].skillImg = meta.img;
+            m.activeUtilities[i].skillName = meta.name;
+        }
+    }
+    return ok;
+};
+
+// AI Tự động sử dụng linh hoạt các chiêu lẻ C / Q / E (Molly đốt góc, Dash, Heal, Flash lẻ) trong lúc giao tranh!
+const _abilOrigStepSim = stepFM27Simulation;
+stepFM27Simulation = function(m, dt) {
+    if (m && (m.phase === "ACTION" || m.phase === "POSTPLANT")) {
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            if (p._recentCastTimer > 0) p._recentCastTimer = Math.max(0, p._recentCastTimer - dt);
+            if (p._castBanner && p._castBanner.timer > 0) {
+                p._castBanner.timer = Math.max(0, p._castBanner.timer - dt);
+                if (p._castBanner.timer <= 0) p._castBanner = null;
+            }
+        });
+
+        // Sát thương đốt theo giây của vùng lửa Molly / Lựu đạn trên mặt đất
+        m.activeUtilities.forEach(u => {
+            if (u.type !== "MOLLY") return;
+            const targets = u.isUs ? m.oppPlayersState : m.playersState;
+            targets.forEach(t => {
+                if (t.alive && Math.hypot(t.nx - u.x, t.ny - u.y) < 0.048) {
+                    t.hp = Math.max(5, Math.round(t.hp - 14 * dt));
+                }
+            });
+        });
+
+        // Nhịp độ tung kỹ năng C / Q thông minh của các tuyển thủ trong hiệp (trung bình mỗi vài giây có 1 pha đổi chiêu thức!)
+        if (!isSimPaused && Math.random() < 0.014 * dt * 60) {
+            const pickUs = Math.random() < 0.52;
+            const pool = (pickUs ? m.playersState : m.oppPlayersState).filter(p =>
+                p.alive && p.abilCharges && (p.abilCharges.Q > 0 || p.abilCharges.C > 0)
+            );
+            if (pool.length > 0 && (m.siteAlerted || m.spikePlanted || m.clockSec < 82)) {
+                const actor = pool[Math.floor(Math.random() * pool.length)];
+                const chosenSlot = actor.abilCharges.Q > 0 ? "Q" : "C";
+                castSpecificAgentSkillToBoard(m, actor, chosenSlot, pickUs, false);
+            }
+        }
+    }
+    _abilOrigStepSim(m, dt);
+};
+
+// 5. VẼ TRỰC QUAN ICON CHIÊU THỨC, TIA QUÉT RADAR, LỬA MOLLY & THẺ TUNG CHIÊU NỔI TRÊN ĐẦU NÚT TRÒN SA BÀN 2D!
+const _abilOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    _abilOrigDrawBoard(m);
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    // A. Vẽ hiệu ứng riêng cho Molly / Self-Buff + Vẽ Icon Chiêu Thức Thật & Nhãn Tên Chiêu ở tâm mọi vùng kỹ năng!
+    m.activeUtilities.forEach(u => {
+        const cx = u.x * W, cy = u.y * H;
+        ctx.save();
+
+        if (u.type === "MOLLY") {
+            const flicker = 0.88 + Math.sin(performance.now() * 0.02) * 0.12;
+            ctx.beginPath(); ctx.arc(cx, cy, u.r * flicker, 0, Math.PI * 2);
+            ctx.fillStyle = u.col; ctx.fill();
+            ctx.strokeStyle = u.border; ctx.lineWidth = 2.2; ctx.stroke();
+        } else if (u.type === "RECON") {
+            // Thêm kim quét Radar xoay tròn 360 độ cực rõ cho chiêu Trinh sát!
+            const sweepAng = (performance.now() * 0.006) % (Math.PI * 2);
+            ctx.strokeStyle = "rgba(0, 240, 255, 0.75)";
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx + Math.cos(sweepAng) * 28, cy + Math.sin(sweepAng) * 28);
+            ctx.stroke();
+        } else if (u.type === "FLASH") {
+            // Tia chớp sao 8 cánh cho Flashbang
+            ctx.strokeStyle = "#fff799"; ctx.lineWidth = 2;
+            for (let k = 0; k < 8; k++) {
+                const a = (k * Math.PI) / 4;
+                ctx.beginPath();
+                ctx.moveTo(cx + Math.cos(a) * 6, cy + Math.sin(a) * 6);
+                ctx.lineTo(cx + Math.cos(a) * 18, cy + Math.sin(a) * 18);
+                ctx.stroke();
+            }
+        } else if (u.type === "SELF_BUFF") {
+            const p = 1 - u.ttl / u.maxTtl;
+            ctx.strokeStyle = "#00f0ff"; ctx.lineWidth = 2 * (1 - p);
+            ctx.beginPath(); ctx.arc(cx, cy, 14 + p * 16, 0, Math.PI * 2); ctx.stroke();
+        }
+
+        // Vẽ Icon trắng của Kỹ năng ngay chính giữa quả Smoke / Molly / Recon / Ultimate trên Sa bàn!
+        if (u.skillImg && u.skillImg.complete && u.skillImg.naturalWidth > 0) {
+            ctx.save();
+            ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(7, 12, 18, 0.82)"; ctx.fill();
+            ctx.filter = "brightness(0) invert(1)";
+            ctx.drawImage(u.skillImg, cx - 7.5, cy - 7.5, 15, 15);
+            ctx.restore();
+        }
+
+        // Nhãn tên chiêu thức + thời gian đếm ngược gọn sắc nét ngay dưới vùng kỹ năng
+        if (u.skillName && u.type !== "ULT_ZONE") {
+            const lbl = u.ttl > 2.0 ? `${u.skillName} (${Math.ceil(u.ttl)}s)` : u.skillName;
+            ctx.font = "800 8.5px Segoe UI";
+            const tw = ctx.measureText(lbl).width + 8;
+            ctx.fillStyle = "rgba(6, 10, 16, 0.86)";
+            ctx.fillRect(cx - tw / 2, cy + (u.r || 18) + 2, tw, 12);
+            ctx.fillStyle = "#e6ecf2";
+            ctx.textAlign = "center";
+            ctx.fillText(lbl, cx, cy + (u.r || 18) + 10.5);
+        }
+        ctx.restore();
+    });
+
+    // B. Vẽ Huy Hiệu Nổi [Icon + Tên Chiêu!] ngay trên đầu Nút Tròn tuyển thủ vừa ra chiêu!
+    const drawFloatingCastPill = (p, isUs) => {
+        if (!p.alive || !p._castBanner || p._castBanner.timer <= 0) return;
+        if (!isUs && fogOfWarEnabled && (m.phase === "ACTION" || m.phase === "POSTPLANT") && !p.isSpotted) return;
+
+        const px = p.nx * W, py = p.ny * H;
+        const b = p._castBanner;
+        const txt = `[${b.slot}] ${b.name}!`;
+
+        ctx.save();
+        ctx.font = "900 9px Segoe UI";
+        const hasIcon = b.img && b.img.complete && b.img.naturalWidth > 0;
+        const iconPad = hasIcon ? 15 : 0;
+        const tw = ctx.measureText(txt).width + 12 + iconPad;
+        const bx = Math.max(6, Math.min(W - tw - 6, px - tw / 2));
+        const by = Math.max(8, py - 35);
+
+        ctx.fillStyle = isUs ? "rgba(8, 26, 26, 0.95)" : "rgba(36, 12, 18, 0.95)";
+        ctx.strokeStyle = b.slot === "X" ? "#e5b84b" : (isUs ? "#00f0ff" : "#ff6b81");
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.roundRect ? ctx.roundRect(bx, by, tw, 17, 4) : ctx.rect(bx, by, tw, 17);
+        ctx.fill(); ctx.stroke();
+
+        if (hasIcon) {
+            ctx.save();
+            ctx.filter = "brightness(0) invert(1)";
+            ctx.drawImage(b.img, bx + 4, by + 2, 13, 13);
+            ctx.restore();
+        }
+
+        ctx.fillStyle = b.slot === "X" ? "#e5b84b" : "#ffffff";
+        ctx.textAlign = "left";
+        ctx.fillText(txt, bx + 6 + iconPad, by + 12);
+        ctx.restore();
+    };
+
+    m.playersState.forEach(p => drawFloatingCastPill(p, true));
+    m.oppPlayersState.forEach(p => drawFloatingCastPill(p, false));
+};
+
+// 6. HIỂN THỊ THANH 4 Ô KỸ NĂNG [C] [Q] [E] [X] VỚI ICON RIOT & SỐ LƯỢT CÒN LẠI TRÊN TẤT CẢ 10 THẺ TUYỂN THỦ!
+function buildAbilityStripHtml(p, playerIdx, isOurTeam, matchPhase) {
+    if (!p.abilCharges) {
+        p.abilCharges = { C: 1, Q: 1, E: 1 };
+        p.abilMax = { C: 1, Q: 2, E: 1 };
+    }
+
+    const slots = ["C", "Q", "E", "X"];
+    return `
+        <div class="vhp-ability-strip">
+            ${slots.map(slot => {
+                const meta = getAgentSkillMeta(p.agent, slot);
+                const isUlt = slot === "X";
+                const ultReady = isUlt && p.ultPoints >= p.ultMax;
+                const charges = isUlt ? p.ultPoints : (p.abilCharges[slot] || 0);
+                const depleted = !p.alive || (!isUlt && charges <= 0);
+                const isCasting = p._recentCastSlot === slot && p._recentCastTimer > 0;
+                const canClick = isOurTeam && p.alive && (isUlt ? ultReady : charges > 0);
+
+                let pipsTxt = "";
+                if (isUlt) {
+                    pipsTxt = ultReady ? "★ MAX" : `${p.ultPoints}/${p.ultMax}`;
+                } else {
+                    const maxC = Math.max(1, p.abilMax?.[slot] || 1);
+                    for (let i = 0; i < maxC; i++) pipsTxt += i < charges ? "●" : "○";
+                }
+
+                const clickAttr = (isOurTeam && p.alive)
+                    ? `onclick="coachTriggerAgentSkill(${playerIdx}, '${slot}', event)"`
+                    : "";
+                const tooltip = `${slot}: ${meta.name} ${isOurTeam ? (isUlt ? '(Đủ điểm bấm để tung Ult)' : '(Bấm để ra lệnh tung chiêu ngay)') : ''}`;
+
+                return `
+                    <div class="vhp-abil-box ${canClick ? 'usable' : ''} ${depleted && !isUlt ? 'depleted' : ''} ${isCasting ? 'casting-now' : ''} ${ultReady ? 'ult-ready' : ''}"
+                         title="${tooltip}" ${clickAttr}>
+                        ${meta.icon
+                            ? `<img src="${meta.icon}" class="vhp-abil-icon" alt="${meta.name}">`
+                            : `<strong style="font-size:0.72rem; color:#fff;">${slot}</strong>`}
+                        <div class="vhp-abil-meta">
+                            <span class="vhp-abil-key">${slot}</span>
+                            <span class="vhp-abil-pips">${pipsTxt}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('')}
+        </div>
+    `;
+}
+
+const _abilOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _abilOrigRenderPanels();
+    const m = state?.match;
+    if (!m) return;
+
+    const ourCards = document.querySelectorAll('#fm-our-player-cards .vct-hp-card');
+    m.playersState.forEach((p, idx) => {
+        const card = ourCards[idx];
+        if (!card || card.querySelector('.vhp-ability-strip')) return;
+        const barTrack = card.querySelector('.vhp-bar-track');
+        if (barTrack) {
+            barTrack.insertAdjacentHTML('afterend', buildAbilityStripHtml(p, idx, true, m.phase));
+        }
+    });
+
+    const oppCards = document.querySelectorAll('#fm-opp-player-cards .vct-hp-card');
+    m.oppPlayersState.forEach((op, idx) => {
+        const card = oppCards[idx];
+        if (!card || card.querySelector('.vhp-ability-strip')) return;
+        const barTrack = card.querySelector('.vhp-bar-track');
+        if (barTrack) {
+            barTrack.insertAdjacentHTML('afterend', buildAbilityStripHtml(op, idx, false, m.phase));
+        }
+    });
+};
+
+// Tải ngay bộ Icon Kỹ năng chính thức từ Riot API khi khởi động
+hydrateAgentAbilityIcons();
