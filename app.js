@@ -6141,3 +6141,1323 @@ renderFM27SidePanels = function() {
 
 // Tải ngay bộ Icon Kỹ năng chính thức từ Riot API khi khởi động
 hydrateAgentAbilityIcons();
+// =========================================================================
+// 20. TACTICAL DISCIPLINE & SPOTLIGHT PATCH (MỤC 2 + MỤC 3 + MỤC 4)
+//     - Mục 2: Giảm 35% tốc độ, Hút sát mép tường (Wall Snap) & Khóa cứng góc kê
+//     - Mục 3: Cấm AI spam chiêu lẻ; Chỉ đánh đúng 3 Đợt (1:32 Recon / Exec / Post-Plant Molly)
+//     - Mục 4: Camera Auto-Zoom 1.6x mượt vào tâm giao tranh & khu đặt Spike
+// =========================================================================
+
+const TACTICAL_CAMERA = {
+    autoZoomEnabled: true,
+    curScale: 1.0,
+    curX: 0.5,
+    curY: 0.5,
+    targetScale: 1.0,
+    targetX: 0.5,
+    targetY: 0.5,
+    combatFocusTimer: 0,
+    lastCombatPt: { x: 0.5, y: 0.35 }
+};
+
+// Thêm nút Bật/Tắt Auto-Zoom Camera ngay trên thanh công cụ Sa bàn
+function injectZoomToggleBtn() {
+    const tools = document.querySelector('.fm-view-tools');
+    if (!tools || document.getElementById('btn-auto-zoom')) return;
+    const btn = document.createElement('button');
+    btn.id = 'btn-auto-zoom';
+    btn.className = 'speed-btn active';
+    btn.innerHTML = '🔍 Auto-Zoom: BẬT';
+    btn.title = 'Tự động phóng cận cảnh 1.6x vào khu vực đang đấu súng / đặt Spike';
+    btn.onclick = () => {
+        TACTICAL_CAMERA.autoZoomEnabled = !TACTICAL_CAMERA.autoZoomEnabled;
+        btn.classList.toggle('active', TACTICAL_CAMERA.autoZoomEnabled);
+        btn.innerHTML = TACTICAL_CAMERA.autoZoomEnabled ? '🔍 Auto-Zoom: BẬT' : '🔍 Zoom: Toàn Cảnh';
+        if (!TACTICAL_CAMERA.autoZoomEnabled) {
+            TACTICAL_CAMERA.targetScale = 1.0;
+            TACTICAL_CAMERA.targetX = 0.5;
+            TACTICAL_CAMERA.targetY = 0.5;
+        }
+    };
+    tools.insertBefore(btn, tools.firstChild);
+}
+
+// Chuyển đổi tọa độ Click chuột trên màn hình về đúng tọa độ thực của Bản đồ khi Camera đang Zoom!
+function screenToWorldNorm(clientX, clientY, canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const sx = (clientX - rect.left) / rect.width;
+    const sy = (clientY - rect.top) / rect.height;
+    const sc = TACTICAL_CAMERA.curScale || 1.0;
+    return {
+        nx: Math.max(0.05, Math.min(0.95, (sx - 0.5) / sc + TACTICAL_CAMERA.curX)),
+        ny: Math.max(0.05, Math.min(0.95, (sy - 0.5) / sc + TACTICAL_CAMERA.curY))
+    };
+}
+
+// =========================================================================
+// MỤC 2: THUẬT TOÁN HÚT SÁT MÉP TƯỜNG CHE CHẮN (COVER SNAPPING) & KHÓA GÓC SÚNG TĨNH
+// =========================================================================
+function snapAgentToNearestWallCover(p, walkable, graph, isOurTeam, m) {
+    if (!walkable || p._snappedCover) return;
+    const gx = Math.floor(p.nx * GRID_N);
+    const gy = Math.floor(p.ny * GRID_N);
+
+    // Tìm ô đi bộ nằm sát cạnh vách tường nhất trong bán kính 3 ô để nép người vào Cover!
+    let bestCell = null, bestScore = -999;
+    for (let dy = -3; dy <= 3; dy++) {
+        for (let dx = -3; dx <= 3; dx++) {
+            const cx = gx + dx, cy = gy + dy;
+            if (!walkable[cy]?.[cx]) continue;
+
+            // Đếm số ô tường bao quanh (1-3 mặt tường là góc nấp lý tưởng; 0 là đứng phơi giữa đường trống!)
+            let adjacentWalls = 0;
+            if (!walkable[cy - 1]?.[cx]) adjacentWalls++;
+            if (!walkable[cy + 1]?.[cx]) adjacentWalls++;
+            if (!walkable[cy]?.[cx - 1]) adjacentWalls++;
+            if (!walkable[cy]?.[cx + 1]) adjacentWalls++;
+
+            if (adjacentWalls >= 1 && adjacentWalls <= 3) {
+                const distPenalty = Math.hypot(dx, dy) * 0.4;
+                const score = adjacentWalls * 1.5 - distPenalty;
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestCell = { x: (cx + 0.5) / GRID_N, y: (cy + 0.5) / GRID_N };
+                }
+            }
+        }
+    }
+
+    if (bestCell) {
+        p.nx = bestCell.x;
+        p.ny = bestCell.y;
+    }
+
+    // Khóa cứng hướng súng cố định chĩa thẳng về hướng cửa địch (Không lắc qua lắc lại gây rối mắt!)
+    if (!p.customPreAim) {
+        const siteKey = graph.sites[m.targetSite] || Object.values(graph.sites)[0];
+        const siteNode = graph.nodes[siteKey] || { x: 0.5, y: 0.3 };
+        const teamIsAtk = ((m.ourSide === "ATTACKER") === isOurTeam);
+
+        if (p.tacticalDuty === "ANCHOR" && teamIsAtk && !m.spikePlanted) {
+            p.lockedHoldAngle = Math.PI / 2; // Canh sườn khóa thẳng góc 180 độ về phía sau
+        } else if (teamIsAtk) {
+            p.lockedHoldAngle = Math.atan2(siteNode.y - p.ny, siteNode.x - p.nx);
+        } else {
+            // Phe Thủ khóa tâm thẳng ra hướng Chokepoint / Cửa chính của khu vực đang đứng
+            const chokeKey = graph.chokes[m.targetSite] || "atkSpawn";
+            const chokeNode = graph.nodes[chokeKey] || { x: 0.5, y: 0.7 };
+            p.lockedHoldAngle = Math.atan2(chokeNode.y - p.ny, chokeNode.x - p.nx);
+        }
+        p.lookAngle = p.lockedHoldAngle;
+    }
+    p._snappedCover = true;
+}
+
+// =========================================================================
+// MỤC 3: TẮT HOÀN TOÀN AI SPAM CHIÊU LẺ — CHỈ ĐÁNH ĐÚNG 3 ĐỢT KỸ NĂNG KỶ LUẬT
+// =========================================================================
+// Ghi đè lại vòng lặp của Module 19 bằng cách bỏ hẳn hàm Math.random() tự quăng chiêu lẻ mỗi khung hình!
+stepFM27Simulation = function(m, dt) {
+    ensurePsychAndTrapState(m);
+
+    // 1. Giảm 35% tốc độ di chuyển bằng hệ số nhịp độ kỷ luật (0.65x Pace) để các chấm tròn đi đĩnh đạc, không chạy loạn!
+    const disciplinedMoveDt = (m.phase === "ACTION" || m.phase === "POSTPLANT") ? dt * 0.65 : dt;
+    // Bù lại dt thời gian thực cho đồng hồ hiệp đấu để 1 giây trên đồng hồ vẫn đúng bằng 1 giây thật
+    secondAccumulator += (dt - disciplinedMoveDt);
+
+    if (m.phase === "ACTION" || m.phase === "POSTPLANT") {
+        // Cập nhật bộ đếm hiển thị huy hiệu chiêu thức & sát thương lửa Molly trên đất (KHÔNG CÒN RANDOM SPAM CHIÊU!)
+        [...m.playersState, ...m.oppPlayersState].forEach(p => {
+            if (p._recentCastTimer > 0) p._recentCastTimer = Math.max(0, p._recentCastTimer - dt);
+            if (p._castBanner && p._castBanner.timer > 0) {
+                p._castBanner.timer = Math.max(0, p._castBanner.timer - dt);
+                if (p._castBanner.timer <= 0) p._castBanner = null;
+            }
+            if (p._commTimer > 0) p._commTimer = Math.max(0, p._commTimer - dt);
+            if (p.tpCooldown > 0) p.tpCooldown = Math.max(0, p.tpCooldown - dt);
+
+            // Nếu đang có đường chạy mới thì mở khóa Snap; khi vừa dừng lại đến đích thì Hút sát vào mép tường & Đứng im tuyệt đối!
+            if (p.waypoints && p.waypoints.length > 0) {
+                p._snappedCover = false;
+                p.lockedHoldAngle = null;
+            }
+        });
+
+        m.activeUtilities.forEach(u => {
+            if (u.type !== "MOLLY") return;
+            const targets = u.isUs ? m.oppPlayersState : m.playersState;
+            targets.forEach(t => {
+                if (t.alive && Math.hypot(t.nx - u.x, t.ny - u.y) < 0.048) {
+                    t.hp = Math.max(5, Math.round(t.hp - 15 * dt));
+                }
+            });
+        });
+
+        // Gọi chuỗi xử lý Vật thể Map (Module 17) + Bẫy Sentinel (Module 16) + Di chuyển gốc với tốc độ đã siết chậm 35%!
+        _expOrigStepSim(m, disciplinedMoveDt);
+
+        // Sau bước di chuyển: Bất kỳ tuyển thủ nào đã tới điểm dừng (waypoints rỗng) sẽ ghim cứng vào góc tường & khóa góc súng không lắc lư!
+        const walkable = getNavGrid(m.pickedMap);
+        const graph = getMapGraph(m.pickedMap);
+        m.playersState.forEach(p => {
+            if (!p.alive) return;
+            if (!p.waypoints || p.waypoints.length === 0) {
+                snapAgentToNearestWallCover(p, walkable, graph, true, m);
+                if (p.lockedHoldAngle !== null && p.lockedHoldAngle !== undefined && !p.customPreAim && p.combatFreeze <= 0) {
+                    p.lookAngle = p.lockedHoldAngle;
+                }
+            }
+        });
+        m.oppPlayersState.forEach(op => {
+            if (!op.alive) return;
+            if (!op.waypoints || op.waypoints.length === 0) {
+                snapAgentToNearestWallCover(op, walkable, graph, false, m);
+                if (op.lockedHoldAngle !== null && op.lockedHoldAngle !== undefined && op.combatFreeze <= 0) {
+                    op.lookAngle = op.lockedHoldAngle;
+                }
+            }
+        });
+
+        // Tách cự ly tối thiểu rộng hơn (0.036) để khi đứng giữ Site các hình tròn không bao giờ dính chùm lên nhau
+        const enforceCleanSpacing = (list) => {
+            for (let i = 0; i < list.length; i++) {
+                for (let j = i + 1; j < list.length; j++) {
+                    const a = list[i], b = list[j];
+                    if (!a.alive || !b.alive) continue;
+                    const dx = a.nx - b.nx, dy = a.ny - b.ny, d = Math.hypot(dx, dy);
+                    if (d > 0.0001 && d < 0.036) {
+                        const push = (0.036 - d) * 0.4;
+                        const ax = a.nx + (dx / d) * push, ay = a.ny + (dy / d) * push;
+                        const bx = b.nx - (dx / d) * push, by = b.ny - (dy / d) * push;
+                        if (!walkable || walkable[Math.floor(ay * GRID_N)]?.[Math.floor(ax * GRID_N)]) { a.nx = ax; a.ny = ay; }
+                        if (!walkable || walkable[Math.floor(by * GRID_N)]?.[Math.floor(bx * GRID_N)]) { b.nx = bx; b.ny = by; }
+                    }
+                }
+            }
+        };
+        enforceCleanSpacing(m.playersState);
+        enforceCleanSpacing(m.oppPlayersState);
+    } else {
+        _expOrigStepSim(m, dt);
+    }
+
+    // Cập nhật nội suy mượt cho ống kính Auto-Zoom (Mục 4)
+    updateDynamicSpotlightCamera(m, dt);
+};
+
+// ĐIỀU PHỐI ĐÚNG 3 ĐỢT KỸ NĂNG CỐ ĐỊNH TRONG HIỆP (WAVE 1: 1:32 EARLY RECON | WAVE 2: SITE EXEC | WAVE 3: POST-PLANT MOLLY DENIAL)
+const _waveOrigSecondTick = onFM27SecondTick;
+onFM27SecondTick = function(m, graph) {
+    _waveOrigSecondTick(m, graph);
+    if (!m || (m.phase !== "ACTION" && m.phase !== "POSTPLANT")) return;
+
+    // ĐỢT 1 (1:32 - EARLY INFO WAVE): Đúng giây 92, Initiator phe Công bắn duy nhất 1 mũi tên Recon dò cửa Chokepoint rồi cả đội đứng ghim góc!
+    if (m.phase === "ACTION" && m.clockSec === 92 && !m._wave1ReconDone) {
+        m._wave1ReconDone = true;
+        const atkTeam = (m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState).filter(p => p.alive);
+        const initAgent = atkTeam.find(p => p.role === "Initiator");
+        if (initAgent && initAgent.abilCharges?.E > 0) {
+            castSpecificAgentSkillToBoard(m, initAgent, "E", m.ourSide === "ATTACKER", false);
+        }
+    }
+
+    // (ĐỢT 2 — SITE EXECUTE WAVE đã được xử lý tập trung trong castLayeredSiteUtilities / Set Play F1-F3 khi đồng hồ điểm Execute!)
+
+    // ĐỢT 3 (POST-PLANT MOLLY DENIAL WAVE): Chỉ khi Spike đã đặt và kẻ địch chạm gỡ bom (hoặc còn <= 16s), mới ném đúng 1 quả Molly/Lựu đạn thẳng vào cục Spike!
+    if (m.spikePlanted && !m._wave3MollyDone && (m.defusingProgress >= 1 || m.tapDefuseBaitTimer > 0 || m.clockSec <= 16)) {
+        const atkIsUs = (m.ourSide === "ATTACKER");
+        const atkAlive = (atkIsUs ? m.playersState : m.oppPlayersState).filter(p => p.alive);
+        const mollyHolder = atkAlive.find(p => p.abilCharges && (p.abilCharges.C > 0 || p.abilCharges.Q > 0));
+
+        if (mollyHolder) {
+            m._wave3MollyDone = true;
+            const slot = mollyHolder.abilCharges.C > 0 ? "C" : "Q";
+            const meta = announceSkillCastOnBoard(mollyHolder, slot);
+
+            m.utilityArcs.push({ x1: mollyHolder.nx, y1: mollyHolder.ny, x2: m.spikePos.x, y2: m.spikePos.y, prog: 0, col: "#ff6348", img: meta.img });
+            m.activeUtilities.push({
+                type: "MOLLY", x: m.spikePos.x, y: m.spikePos.y, r: 24, ttl: 6.0, maxTtl: 6.0,
+                col: "rgba(255, 99, 72, 0.38)", border: "#ff6348",
+                skillName: meta.name, skillImg: meta.img, casterIgn: mollyHolder.ign, slot, isUs: atkIsUs
+            });
+            addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🔥 <strong>WAVE 3 — POST-PLANT DENIAL:</strong> <strong>${mollyHolder.ign}</strong> ném chuẩn <strong>"${meta.name}"</strong> đốt thẳng vào tâm Spike ngăn đối phương gỡ bom!`, atkIsUs ? 'log-kill-us' : 'log-kill-them');
+            renderFM27SidePanels();
+        }
+    }
+};
+
+// Reset cờ 3 Đợt Kỹ năng & Trả Camera về Toàn cảnh 1.0x mỗi khi bước vào Buy Phase hiệp mới
+const _zoomOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _zoomOrigStartBuy();
+    const m = state?.match;
+    if (m) {
+        m._wave1ReconDone = false;
+        m._wave3MollyDone = false;
+    }
+    TACTICAL_CAMERA.combatFocusTimer = 0;
+    TACTICAL_CAMERA.targetScale = 1.0;
+    TACTICAL_CAMERA.targetX = 0.5;
+    TACTICAL_CAMERA.targetY = 0.5;
+    injectZoomToggleBtn();
+};
+
+// =========================================================================
+// MỤC 4: ỐNG KÍNH DYNAMIC TACTICAL ZOOM 1.6X TỰ ĐỘNG BÁM ĐIỂM NÓNG GIAO TRANH
+// =========================================================================
+
+// Ghi nhận tọa độ tâm điểm ngay khi có hai tuyển thủ nổ súng đọ đạn với nhau!
+const _zoomOrigSkirmish = resolveTacticalSkirmishBurst;
+resolveTacticalSkirmishBurst = function(m, graph, walkable, ourP, oppP, preAimDelta) {
+    TACTICAL_CAMERA.lastCombatPt = {
+        x: (ourP.nx + oppP.nx) / 2,
+        y: (ourP.ny + oppP.ny) / 2
+    };
+    TACTICAL_CAMERA.combatFocusTimer = 4.2; // Giữ ống kính cận cảnh tại khu vực vừa nổ súng trong 4.2 giây
+    _zoomOrigSkirmish(m, graph, walkable, ourP, oppP, preAimDelta);
+};
+
+function updateDynamicSpotlightCamera(m, dt) {
+    if (TACTICAL_CAMERA.combatFocusTimer > 0) {
+        TACTICAL_CAMERA.combatFocusTimer = Math.max(0, TACTICAL_CAMERA.combatFocusTimer - dt);
+    }
+
+    if (!TACTICAL_CAMERA.autoZoomEnabled || !m || m.phase === "BUY" || m.phase === "ENDROUND" || ADV_TACTICS.recordingSlot) {
+        TACTICAL_CAMERA.targetScale = 1.0;
+        TACTICAL_CAMERA.targetX = 0.5;
+        TACTICAL_CAMERA.targetY = 0.5;
+    } else {
+        const graph = getMapGraph(m.pickedMap);
+        const siteKey = graph.sites[m.targetSite] || Object.values(graph.sites)[0];
+        const sitePt = graph.nodes[siteKey] || { x: 0.5, y: 0.3 };
+
+        // Ưu tiên 1: Post-Plant -> Zoom 1.65x thẳng vào khu vực bảo vệ / Retake Spike!
+        if (m.spikePlanted) {
+            TACTICAL_CAMERA.targetScale = 1.65;
+            TACTICAL_CAMERA.targetX = m.spikePos.x;
+            TACTICAL_CAMERA.targetY = m.spikePos.y;
+        }
+        // Ưu tiên 2: Đang nổ súng giao tranh -> Zoom 1.58x vào điểm chạm mặt giữa 2 tuyển thủ!
+        else if (TACTICAL_CAMERA.combatFocusTimer > 0) {
+            TACTICAL_CAMERA.targetScale = 1.58;
+            TACTICAL_CAMERA.targetX = TACTICAL_CAMERA.lastCombatPt.x;
+            TACTICAL_CAMERA.targetY = TACTICAL_CAMERA.lastCombatPt.y;
+        }
+        // Ưu tiên 3: Đội hình đang đồng loạt ập vào Site (UTILITY_PREP / ENTRY_GO) -> Zoom 1.52x vào Site mục tiêu!
+        else if (m.execPhaseState === "UTILITY_PREP" || m.execPhaseState === "ENTRY_GO") {
+            TACTICAL_CAMERA.targetScale = 1.52;
+            TACTICAL_CAMERA.targetX = sitePt.x;
+            TACTICAL_CAMERA.targetY = sitePt.y + 0.04;
+        }
+        // Bình thường (Giai đoạn dàn đội hình Default tĩnh): Trả mượt về góc Toàn cảnh 1.0x để HLV bao quát cả 3 cánh!
+        else {
+            TACTICAL_CAMERA.targetScale = 1.0;
+            TACTICAL_CAMERA.targetX = 0.5;
+            TACTICAL_CAMERA.targetY = 0.5;
+        }
+    }
+
+    // Kẹp biên an toàn để khi Zoom cận cảnh không bị hở viền đen ngoài bản đồ
+    const sc = TACTICAL_CAMERA.targetScale;
+    const minBound = 0.5 / sc;
+    const maxBound = 1.0 - minBound;
+    const clampedTX = Math.max(minBound, Math.min(maxBound, TACTICAL_CAMERA.targetX));
+    const clampedTY = Math.max(minBound, Math.min(maxBound, TACTICAL_CAMERA.targetY));
+
+    // Nội suy Easing mượt như máy quay truyền hình (Lerp)
+    const lerpSpeed = Math.min(1, dt * 3.4);
+    TACTICAL_CAMERA.curScale += (sc - TACTICAL_CAMERA.curScale) * lerpSpeed;
+    TACTICAL_CAMERA.curX += (clampedTX - TACTICAL_CAMERA.curX) * lerpSpeed;
+    TACTICAL_CAMERA.curY += (clampedTY - TACTICAL_CAMERA.curY) * lerpSpeed;
+}
+
+// Áp dụng Ma trận Phóng đại Camera (Canvas Transform) bọc quanh toàn bộ hàm vẽ Sa bàn 2D + Vẽ Mini-Indicator báo mức Zoom!
+const _zoomOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const sc = TACTICAL_CAMERA.curScale || 1.0;
+
+    if (sc > 1.01) {
+        ctx.clearRect(0, 0, W, H);
+        ctx.save();
+        // Đưa tâm điểm nóng về giữa khung hình 620x620 và phóng đại sắc nét!
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(sc, sc);
+        ctx.translate(-TACTICAL_CAMERA.curX * W, -TACTICAL_CAMERA.curY * H);
+        _zoomOrigDrawBoard(m);
+        ctx.restore();
+
+        // Hiển thị nhãn báo trạng thái Ống kính Spotlight gọn ở góc trái dưới Sa bàn
+        ctx.save();
+        ctx.fillStyle = "rgba(8, 14, 22, 0.86)";
+        ctx.strokeStyle = "rgba(0, 229, 176, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(12, H - 28, 152, 18);
+        ctx.strokeRect(12, H - 28, 152, 18);
+        ctx.fillStyle = "#00e5b0";
+        ctx.font = "800 9.5px Segoe UI";
+        ctx.textAlign = "left";
+        ctx.fillText(`🔍 SPOTLIGHT ZOOM ${sc.toFixed(2)}x`, 19, H - 15.5);
+        ctx.restore();
+    } else {
+        _zoomOrigDrawBoard(m);
+    }
+};
+
+// Kích hoạt nút Auto-Zoom ngay khi nạp
+setTimeout(injectZoomToggleBtn, 200);
+// =========================================================================
+// 21. KẾT THÚC HIỆP TỨC THÌ KHI PHE TẤN CÔNG QUÉT SẠCH PHE PHÒNG THỦ (INSTANT ATK WIPEOUT)
+//     Chuẩn luật VALORANT:
+//     - Phe Tấn Công hạ sạch 5 người Phe Phòng Thủ -> Thắng ngay lập tức (dù đã đặt Spike hay chưa)!
+//     - Phe Phòng Thủ hạ sạch 5 người Phe Tấn Công -> Thắng ngay nếu CHƯA đặt Spike (nếu ĐÃ đặt thì phải gỡ)!
+// =========================================================================
+
+function checkInstantEliminationWin(m) {
+    if (!m || (m.phase !== "ACTION" && m.phase !== "POSTPLANT")) return false;
+
+    const weAreAtk = (m.ourSide === "ATTACKER");
+    const aliveUs = m.playersState.filter(p => p.alive).length;
+    const aliveThem = m.oppPlayersState.filter(p => p.alive).length;
+
+    const atkAliveCount = weAreAtk ? aliveUs : aliveThem;
+    const defAliveCount = weAreAtk ? aliveThem : aliveUs;
+
+    // 1. PHE TẤN CÔNG QUÉT SẠCH 5 NGƯỜI PHE PHÒNG THỦ -> KẾT THÚC ROUND NGAY LẬP TỨC!
+    if (defAliveCount === 0 && atkAliveCount > 0) {
+        // Đóng hộp thoại dừng hình Clutch (nếu đang mở)
+        const clutchModal = document.getElementById('fm-clutch-modal');
+        if (clutchModal) clutchModal.style.display = 'none';
+        isSimPaused = false;
+
+        if (weAreAtk) {
+            concludeRoundFM27(true, `ELIMINATION! Phe Tấn Công (${state.myTeamTag}) quét sạch toàn bộ đội hình phòng ngự ${m.opponent.name}!`);
+        } else {
+            concludeRoundFM27(false, `ELIMINATION! Phe Tấn Công (${m.opponent.name}) hạ gục toàn bộ 5 thành viên phòng ngự của bạn!`);
+        }
+        return true;
+    }
+
+    // 2. PHE PHÒNG THỦ QUÉT SẠCH 5 NGƯỜI PHE TẤN CÔNG KHI CHƯA ĐẶT SPIKE -> KẾT THÚC ROUND NGAY!
+    if (atkAliveCount === 0 && !m.spikePlanted) {
+        const clutchModal = document.getElementById('fm-clutch-modal');
+        if (clutchModal) clutchModal.style.display = 'none';
+        isSimPaused = false;
+
+        if (!weAreAtk) {
+            concludeRoundFM27(true, `ELIMINATION! Phe Phòng Thủ (${state.myTeamTag}) bẻ gãy hoàn toàn đợt tấn công trước khi Spike được đặt!`);
+        } else {
+            concludeRoundFM27(false, `ELIMINATION! Toàn bộ đội hình Tấn Công đã nằm xuống trước khi kịp đặt Spike!`);
+        }
+        return true;
+    }
+
+    return false;
+}
+
+// Gắn kiểm tra tức thì ngay sau mỗi pha đấu súng (không cần đợi hết 1 giây đồng hồ)
+const _wipeOrigSkirmish = resolveTacticalSkirmishBurst;
+resolveTacticalSkirmishBurst = function(m, graph, walkable, ourP, oppP, preAimDelta) {
+    _wipeOrigSkirmish(m, graph, walkable, ourP, oppP, preAimDelta);
+    checkInstantEliminationWin(m);
+};
+
+// Gắn kiểm tra dự phòng ở mỗi nhịp đồng hồ (phòng trường hợp người cuối cùng chết do lửa Molly đốt hoặc Orbital Strike)
+const _wipeOrigSecondTick = onFM27SecondTick;
+onFM27SecondTick = function(m, graph) {
+    if (checkInstantEliminationWin(m)) return;
+    _wipeOrigSecondTick(m, graph);
+};
+// =========================================================================
+// 22. LIVE TERRITORY CONTROL HEATMAP (MỤC 1) & OPERATOR SIGHTLINE LASER (MỤC 3)
+// =========================================================================
+
+const TERRITORY_ENGINE = {
+    showOverlay: true,
+    gridRes: 19,          // Chia lưới 19x19 khối không gian mượt và cực nhẹ CPU (chia ước số của 76)
+    cells: [],            // Lưu điểm kiểm soát [-1.0 (Đỏ) .. 0 (Trung lập) .. +1.0 (Xanh)]
+    usPct: 35,
+    themPct: 35,
+    updateAccum: 0,
+    activeOpLasers: []    // Danh sách các tia Laser Operator đang ghim góc: { x1, y1, x2, y2, shooter, isUs, blockedBySmoke }
+};
+
+// 1. TIÊM THANH KÉO CO "MAP CONTROL %" TRÊN ĐẦU SA BÀN & NÚT BẬT/TẮT LỚP MÀU LÃNH THỔ
+function injectTerritoryAndOpUI() {
+    const pitch = document.querySelector('.fm-center-pitch');
+    const boardBox = document.querySelector('.fm-board-container');
+    if (pitch && boardBox && !document.getElementById('fm-map-control-bar')) {
+        const strip = document.createElement('div');
+        strip.id = 'fm-map-control-bar';
+        strip.className = 'fm-map-control-strip';
+        strip.innerHTML = `
+            <span class="mc-label-us" id="mc-txt-us">🗺️ KIỂM SOÁT: 35%</span>
+            <div class="mc-bar-track" title="Tỷ lệ không gian bản đồ đang làm chủ (Xanh: Đội bạn • Xám: Tranh chấp • Đỏ: Đối phương)">
+                <div class="mc-bar-us" id="mc-fill-us" style="width:35%;"></div>
+                <div class="mc-bar-neutral" id="mc-fill-neu" style="width:30%;"></div>
+            </div>
+            <span class="mc-label-them" id="mc-txt-them">35% ĐỊCH</span>
+        `;
+        pitch.insertBefore(strip, boardBox);
+    }
+
+    const tools = document.querySelector('.fm-view-tools');
+    if (tools && !document.getElementById('btn-territory-layer')) {
+        const btn = document.createElement('button');
+        btn.id = 'btn-territory-layer';
+        btn.className = 'speed-btn active';
+        btn.innerHTML = '🗺️ Lãnh Thổ: BẬT';
+        btn.title = 'Hiển thị vùng không gian kiểm soát Xanh/Đỏ thời gian thực trên Sa bàn';
+        btn.onclick = () => {
+            TERRITORY_ENGINE.showOverlay = !TERRITORY_ENGINE.showOverlay;
+            btn.classList.toggle('active', TERRITORY_ENGINE.showOverlay);
+            btn.innerHTML = TERRITORY_ENGINE.showOverlay ? '🗺️ Lãnh Thổ: BẬT' : '🗺️ Lãnh Thổ: TẮT';
+        };
+        tools.insertBefore(btn, tools.firstChild);
+    }
+}
+
+// =========================================================================
+// MỤC 3: QUÉT TIA LASER VẬT LÝ CHO TUYỂN THỦ CẦM OPERATOR (CHẠM TƯỜNG HOẶC CHẠM SMOKE LÀ DỪNG!)
+// =========================================================================
+function computeOperatorLaserRay(m, walkable, shooter, isUs) {
+    // Chỉ bật tia Laser ghim góc khi tuyển thủ cầm Operator còn sống, không bị mù Flash và đang đứng kê tâm (không chạy nước rút rút lui)
+    if (!shooter.alive || shooter.weapon !== "Operator" || shooter.flashedTimer > 0 || shooter.retreatTimer > 0) {
+        return null;
+    }
+    // Kẻ địch đang di chuyển nhanh (chưa ghim góc đứng lại) thì chưa bật ống ngắm Scope
+    if (shooter.waypoints && shooter.waypoints.length > 1) return null;
+
+    const maxRange = 0.46; // Tầm ngắm cực xa xuyên suốt hành lang dài Mid / Long của Operator!
+    const stepSize = 0.008;
+    const cosA = Math.cos(shooter.lookAngle);
+    const sinA = Math.sin(shooter.lookAngle);
+
+    let endX = shooter.nx;
+    let endY = shooter.ny;
+    let blockedBySmoke = false;
+
+    for (let dist = 0.016; dist <= maxRange; dist += stepSize) {
+        const tx = shooter.nx + cosA * dist;
+        const ty = shooter.ny + sinA * dist;
+        if (tx < 0.04 || tx > 0.96 || ty < 0.04 || ty > 0.96) break;
+
+        // 1. Kiểm tra xem tia ngắm có đâm trúng quả Smoke hoặc Tường Viper nào không (Cơ chế khắc chế Operator kinh điển!)
+        let hitSmoke = false;
+        for (const u of m.activeUtilities) {
+            if (u.type === "SMOKE" && Math.hypot(tx - u.x, ty - u.y) <= 0.038) {
+                hitSmoke = true; break;
+            }
+            if (u.type === "WALL") {
+                const ccw = (ax, ay, bx, by, cx, cy) => (cy - ay) * (bx - ax) > (by - ay) * (cx - ax);
+                if (ccw(shooter.nx, shooter.ny, u.x1, u.y1, u.x2, u.y2) !== ccw(tx, ty, u.x1, u.y1, u.x2, u.y2) &&
+                    ccw(shooter.nx, shooter.ny, tx, ty, u.x1, u.y1) !== ccw(shooter.nx, shooter.ny, tx, ty, u.x2, u.y2)) {
+                    hitSmoke = true; break;
+                }
+            }
+        }
+        if (hitSmoke) {
+            blockedBySmoke = true;
+            endX = tx; endY = ty;
+            break;
+        }
+
+        // 2. Kiểm tra xem tia ngắm có chạm bức tường cứng trên Pixel NavGrid không
+        if (walkable) {
+            const gx = Math.floor(tx * GRID_N);
+            const gy = Math.floor(ty * GRID_N);
+            if (walkable[gy]?.[gx] === false) break;
+        }
+
+        endX = tx;
+        endY = ty;
+    }
+
+    if (Math.hypot(endX - shooter.nx, endY - shooter.ny) < 0.03) return null;
+    return {
+        x1: shooter.nx, y1: shooter.ny,
+        x2: endX, y2: endY,
+        shooter, isUs, blockedBySmoke
+    };
+}
+
+// Tính khoảng cách vuông góc từ 1 tuyển thủ tới đoạn thẳng Tia Laser của Operator
+function distPointToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1, dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq === 0) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / lenSq));
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+}
+
+// Xử lý trừng phạt tức thì khi bất kỳ ai chạy chay (Dry-Peek) cắt ngang Tia Laser của Operator!
+function evaluateOperatorLaserIntercepts(m, graph) {
+    const walkable = getNavGrid(m.pickedMap);
+    TERRITORY_ENGINE.activeOpLasers = [];
+
+    m.playersState.forEach(p => {
+        const ray = computeOperatorLaserRay(m, walkable, p, true);
+        if (ray) TERRITORY_ENGINE.activeOpLasers.push(ray);
+    });
+    m.oppPlayersState.forEach(op => {
+        const ray = computeOperatorLaserRay(m, walkable, op, false);
+        if (ray) TERRITORY_ENGINE.activeOpLasers.push(ray);
+    });
+
+    if (m.phase !== "ACTION" && m.phase !== "POSTPLANT") return;
+
+    for (const ray of TERRITORY_ENGINE.activeOpLasers) {
+        const sniper = ray.shooter;
+        if (!sniper.alive || sniper.fireCooldown > 0) continue;
+
+        const targets = ray.isUs ? m.oppPlayersState : m.playersState;
+        for (const victim of targets) {
+            if (!victim.alive) continue;
+            // Nạn nhân bước cắt thẳng vào đường tia Laser (bán kính 0.017)!
+            const dToRay = distPointToSegment(victim.nx, victim.ny, ray.x1, ray.y1, ray.x2, ray.y2);
+            if (dToRay <= 0.017) {
+                m.siteAlerted = true;
+                // Operator có thời gian lên đạn (Bolt-action reload) lâu hơn Vandal: 1.55 giây!
+                sniper.fireCooldown = 1.55;
+                sniper.combatFreeze = 0.45;
+
+                // Nếu đối phương Dry-Peek không Flash, tỷ lệ Sniper bắn trúng 1 viên chí mạng 150 DMG lên tới 85-92% (tùy chỉ số Aim)!
+                let hitProb = 0.78 + (sniper.aim - 85) * 0.012;
+                // Nếu nạn nhân đang lướt Dash hoặc có đồng đội đi sát kẹp đôi thì khó trúng hơn một chút
+                if (victim._recentCastTimer > 0) hitProb -= 0.22;
+                hitProb = Math.min(0.93, Math.max(0.45, hitProb));
+
+                const eqSkin = state.skins.find(s => s.equipped && s.baseGun === "Operator") || { color: "#ff9f43" };
+                const beamCol = ray.isUs ? eqSkin.color : "#ff4655";
+                m.activeTracers.push({ x1: sniper.nx, y1: sniper.ny, x2: victim.nx, y2: victim.ny, col: beamCol, ttl: 0.42 });
+
+                // Nếu là Sniper địch bắn thì ngay lập tức lộ vị trí của Sniper đó trên bản đồ để người chơi biết đường thả Smoke khắc chế!
+                if (!ray.isUs) {
+                    sniper.isSpotted = true;
+                    const sIdx = m.oppPlayersState.indexOf(sniper);
+                    if (sIdx !== -1) m.enemyGhosts[sIdx] = { nx: sniper.nx, ny: sniper.ny, age: 0, code: sniper.agentCode };
+                }
+
+                const locName = graph.nodes[victim.curNode]?.label || "Long Sightline";
+
+                if (Math.random() < hitProb) {
+                    // ONE-SHOT 150 DAMAGE XUYÊN GIÁP NẶNG CHUẨN OPERATOR!
+                    playShotSFX("Operator", true);
+                    victim.hp = 0; victim.armor = 0; victim.alive = false;
+                    m.deadMarkers.push({ x: victim.nx, y: victim.ny, isUs: !ray.isUs });
+
+                    const wasFB = !m.firstBloodTaken;
+                    m.firstBloodTaken = true;
+                    sniper.kills++; victim.deaths++;
+                    sniper.creds = Math.min(9000, (sniper.creds || 0) + 200);
+                    sniper.recentKillTimer = 1.8;
+                    sniper.ultPoints = Math.min(sniper.ultMax, sniper.ultPoints + 1);
+                    sniper.combatScoreTotal = (sniper.combatScoreTotal || 0) + (wasFB ? 230 : 180);
+                    if (wasFB) { sniper.fb++; if (ray.isUs) m.fbUs++; else m.fbThem++; }
+
+                    m.xKillsUs += ray.isUs ? 0.88 : 0;
+                    m.xKillsThem += !ray.isUs ? 0.88 : 0;
+                    m.killfeedList.push({ killer: sniper.ign, victim: victim.ign, gun: "Operator", hs: false, usKill: ray.isUs });
+
+                    const fbBadge = wasFB ? ' <strong style="color:var(--val-gold);">[FIRST BLOOD]</strong>' : '';
+                    if (ray.isUs) {
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🎯 <strong>OPERATOR LOCKDOWN!</strong> <strong>${sniper.ign}</strong> kê tia ngắm bắn hạ 1 viên 150 DMG <strong>${victim.ign}</strong> vừa bước qua <em>${locName}</em>!${fbBadge}`, 'log-kill-us');
+                        setAssManAdvice(`🎯 Cây Operator ($4,700) của ${sniper.ign} vừa khóa chết hành lang ${locName}! Đối phương chắc chắn không dám đi chay qua đó nữa.`);
+                    } else {
+                        addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💀 <strong>DÍNH GÓC OPERATOR!</strong> <strong>${victim.ign}</strong> Dry-Peek cắt ngang tia ngắm của <strong>${sniper.ign}</strong> tại <em>${locName}</em> và bốc hơi ngay tức khắc!${fbBadge}`, 'log-kill-them');
+                        setAssManAdvice(`🚨 CẢNH BÁO OPERATOR ĐỊCH! ${sniper.ign} đang cầm Op kê chết đường ${locName}! Đừng đi chay vào nữa — Hãy thả Smoke [E] cắt tia Laser, ném Flash [Q] hoặc bấm [🔄 Rotate]!`);
+                    }
+
+                    updateTelemetryUI(m);
+                    renderFM27SidePanels();
+                    checkInstantEliminationWin(m);
+                } else {
+                    // Viên Operator sượt qua tai (Whiffed Shot!) -> Nạn nhân hoảng hồn giật lùi ngay lập tức vào sau tường trong khi Sniper mất 1.55s lên đạn!
+                    playShotSFX("Operator", false);
+                    triggerTacticalFallBack(victim, m, !ray.isUs);
+                    addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 💨 <strong>OP WHIFF & RETREAT!</strong> ${sniper.ign} bắn trượt viên Operator trong gang tấc tại <em>${locName}</em> — ${victim.ign} lập tức rụt người về sau tường bảo toàn mạng!`, 'log-info');
+                    if (!ray.isUs) {
+                        setAssManAdvice(`⚠️ Tiếng súng Operator của ${sniper.ign} vừa nổ ở ${locName}! Hãy dùng Smoke che đường ngắm trước khi tiến lên!`);
+                    }
+                }
+                break; // Sniper cần 1.55s kéo khóa nòng cho viên tiếp theo
+            }
+        }
+    }
+}
+
+// =========================================================================
+// MỤC 1: TÍNH TOÁN MA TRẬN LÃNH THỔ XANH / ĐỎ (TERRITORY CONTROL %) MỖI 0.25 GIÂY
+// =========================================================================
+function recomputeTerritoryInfluence(m) {
+    const walkable = getNavGrid(m.pickedMap);
+    const R = TERRITORY_ENGINE.gridRes;
+    const step = GRID_N / R; // 76 / 19 = 4 ô NavGrid mỗi khối lãnh thổ
+
+    let usCells = 0, themCells = 0, totalWalkable = 0;
+    const newCells = [];
+
+    // Tập hợp các nguồn gây ảnh hưởng của Đội Bạn (Vị trí đứng + Hướng nón kê súng + Bẫy Sentinel + Tia Laser Op)
+    const aliveUs = m.playersState.filter(p => p.alive);
+    // Tập hợp nguồn ảnh hưởng Địch (Tôn trọng Fog of War: Khi bật Fog, chỉ tính vùng Đỏ từ kẻ địch ĐÃ LỘ DIỆN, Bóng mờ dấu hỏi ? và phần Sâu trong Site phòng thủ của địch!)
+    const knownFoes = [];
+    m.oppPlayersState.forEach((op, idx) => {
+        if (!op.alive) return;
+        if (!fogOfWarEnabled || m.phase === "BUY" || op.isSpotted) {
+            knownFoes.push({ x: op.nx, y: op.ny, angle: op.lookAngle, weight: 1.0, hasCone: true });
+        } else if (m.enemyGhosts[idx]) {
+            knownFoes.push({ x: m.enemyGhosts[idx].nx, y: m.enemyGhosts[idx].ny, angle: 0, weight: 0.72, hasCone: false });
+        }
+    });
+
+    // Mặc định vùng Spawn & Hậu phương chưa dò tới của Đối phương vẫn mang áp lực Đỏ nhẹ để bản đồ có biên giới chiến tuyến rõ ràng!
+    const graph = getMapGraph(m.pickedMap);
+    const enemyAnchorKey = m.ourSide === "ATTACKER" ? "defSpawn" : "atkSpawn";
+    if (graph.nodes[enemyAnchorKey]) {
+        knownFoes.push({ x: graph.nodes[enemyAnchorKey].x, y: graph.nodes[enemyAnchorKey].y, angle: 0, weight: 0.65, hasCone: false });
+    }
+    if (m.ourSide === "ATTACKER" && !m.spikePlanted) {
+        Object.values(graph.sites).forEach(sk => {
+            if (graph.nodes[sk]) knownFoes.push({ x: graph.nodes[sk].x, y: graph.nodes[sk].y, angle: Math.PI / 2, weight: 0.52, hasCone: false });
+        });
+    }
+
+    for (let ry = 0; ry < R; ry++) {
+        for (let rx = 0; rx < R; rx++) {
+            // Kiểm tra khối 4x4 này có phải là đường đi bộ trên bản đồ không (chỉ tô màu lên lòng đường, KHÔNG tô lem ra nền đen ngoài tường!)
+            let walkableSub = 0;
+            if (walkable) {
+                for (let sy = 0; sy < step; sy++) {
+                    for (let sx = 0; sx < step; sx++) {
+                        if (walkable[ry * step + sy]?.[rx * step + sx]) walkableSub++;
+                    }
+                }
+                if (walkableSub < 4) continue;
+            }
+
+            const cx = (rx + 0.5) / R;
+            const cy = (ry + 0.5) / R;
+            totalWalkable++;
+
+            let usPower = 0;
+            for (const u of aliveUs) {
+                const d = Math.hypot(cx - u.nx, cy - u.ny);
+                if (d < 0.20) {
+                    // Ảnh hưởng xung quanh vị trí đứng
+                    let pwr = (1 - d / 0.20) * 1.15;
+                    // Cộng thêm quyền kiểm soát mạnh theo hướng nòng súng đang kê!
+                    const angToCell = Math.atan2(cy - u.ny, cx - u.nx);
+                    const diff = Math.abs(Math.atan2(Math.sin(angToCell - u.lookAngle), Math.cos(angToCell - u.lookAngle)));
+                    if (diff < 0.48 && (!walkable || hasClearSight2D(walkable, m, u.nx, u.ny, cx, cy, 0.22))) {
+                        pwr += 0.65;
+                    }
+                    usPower += pwr;
+                }
+            }
+            // Bẫy Sentinel của đội ta giữ quyền kiểm soát thông tin vùng sườn (Flank Control)!
+            (m.traps || []).forEach(tr => {
+                if (tr.isUs && !tr.destroyed) {
+                    const d = Math.hypot(cx - tr.x, cy - tr.y);
+                    if (d < 0.11) usPower += (1 - d / 0.11) * 0.65;
+                }
+            });
+
+            let themPower = 0;
+            for (const f of knownFoes) {
+                const d = Math.hypot(cx - f.x, cy - f.y);
+                if (d < 0.20) {
+                    let pwr = (1 - d / 0.20) * 1.15 * f.weight;
+                    if (f.hasCone) {
+                        const angToCell = Math.atan2(cy - f.y, cx - f.x);
+                        const diff = Math.abs(Math.atan2(Math.sin(angToCell - f.angle), Math.cos(angToCell - f.angle)));
+                        if (diff < 0.48 && (!walkable || hasClearSight2D(walkable, m, f.x, f.y, cx, cy, 0.22))) {
+                            pwr += 0.65;
+                        }
+                    }
+                    themPower += pwr;
+                }
+            }
+
+            // Tia Laser của Operator cộng quyền khống chế tuyệt đối dọc theo hành lang ngắm bắn!
+            TERRITORY_ENGINE.activeOpLasers.forEach(ray => {
+                if (distPointToSegment(cx, cy, ray.x1, ray.y1, ray.x2, ray.y2) < 0.045) {
+                    if (ray.isUs) usPower += 1.25;
+                    else if (!fogOfWarEnabled || ray.shooter.isSpotted) themPower += 1.25;
+                }
+            });
+
+            const net = usPower - themPower;
+            if (net > 0.22) {
+                usCells++;
+                newCells.push({ rx, ry, val: Math.min(1, net) });
+            } else if (net < -0.22) {
+                themCells++;
+                newCells.push({ rx, ry, val: Math.max(-1, net) });
+            }
+        }
+    }
+
+    TERRITORY_ENGINE.cells = newCells;
+    if (totalWalkable > 0) {
+        TERRITORY_ENGINE.usPct = Math.round((usCells / totalWalkable) * 100);
+        TERRITORY_ENGINE.themPct = Math.round((themCells / totalWalkable) * 100);
+    }
+
+    // Cập nhật Thanh Kéo Co Map Control % trên giao diện
+    const neuPct = Math.max(0, 100 - TERRITORY_ENGINE.usPct - TERRITORY_ENGINE.themPct);
+    const elUs = document.getElementById('mc-txt-us');
+    const elThem = document.getElementById('mc-txt-them');
+    const fillUs = document.getElementById('mc-fill-us');
+    const fillNeu = document.getElementById('mc-fill-neu');
+
+    if (elUs && fillUs) {
+        const bonusTag = TERRITORY_ENGINE.usPct >= 55 ? ' 🔥(+SPACE)' : '';
+        elUs.innerText = `🗺️ ${state.myTeamTag} CONTROL: ${TERRITORY_ENGINE.usPct}%${bonusTag}`;
+        elThem.innerText = `${TERRITORY_ENGINE.themPct}% ${m.opponent.tag}`;
+        fillUs.style.width = `${TERRITORY_ENGINE.usPct}%`;
+        fillNeu.style.width = `${neuPct}%`;
+    }
+}
+
+// Gắn tính toán Tia Laser Operator & Quyền Kiểm Soát Bản Đồ vào vòng lặp chính (Thưởng lợi thế chiến thuật khi kiểm soát > 55% bản đồ!)
+const _terrOrigStepSim = stepFM27Simulation;
+stepFM27Simulation = function(m, dt) {
+    _terrOrigStepSim(m, dt);
+    if (!m) return;
+
+    const graph = getMapGraph(m.pickedMap);
+    evaluateOperatorLaserIntercepts(m, graph);
+
+    TERRITORY_ENGINE.updateAccum += dt;
+    if (TERRITORY_ENGINE.updateAccum >= 0.24) {
+        TERRITORY_ENGINE.updateAccum = 0;
+        recomputeTerritoryInfluence(m);
+
+        // Thưởng/Phạt chiến thuật thật từ Map Control: Đội nào bóp nghẹt không gian (> 55% bản đồ) sẽ dễ bắt bài đường xoay tua của địch hơn!
+        if (m.phase === "ACTION" || m.phase === "POSTPLANT") {
+            const prevSpaceBonus = m._appliedSpaceBonus || 0;
+            let newSpaceBonus = 0;
+            if (TERRITORY_ENGINE.usPct - TERRITORY_ENGINE.themPct >= 18) newSpaceBonus = 1.8;
+            else if (TERRITORY_ENGINE.themPct - TERRITORY_ENGINE.usPct >= 18) newSpaceBonus = -1.8;
+
+            if (newSpaceBonus !== prevSpaceBonus) {
+                m.liveAdvantage = (m.liveAdvantage || 0) - prevSpaceBonus + newSpaceBonus;
+                m._appliedSpaceBonus = newSpaceBonus;
+                updateTelemetryUI(m);
+            }
+        }
+    }
+};
+
+const _terrOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _terrOrigStartBuy();
+    injectTerritoryAndOpUI();
+    if (state?.match) {
+        state.match._appliedSpaceBonus = 0;
+        recomputeTerritoryInfluence(state.match);
+    }
+};
+
+// =========================================================================
+// VẼ LỚP PHỦ LÃNH THỔ (XANH NGỌC / ĐỎ CAM) & TIA LASER OPERATOR LÊN SA BÀN 2D (TƯƠNG THÍCH AUTO-ZOOM!)
+// =========================================================================
+const _terrOrigZoomInnerDraw = _zoomOrigDrawBoard; // Hàm vẽ trong hệ tọa độ thế giới trước khi đóng khung Zoom!
+drawPureFM27Board = function(m) {
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const sc = TACTICAL_CAMERA.curScale || 1.0;
+
+    const renderWorldWithTerritoryAndLasers = () => {
+        // 1. Vẽ bản đồ gốc và toàn bộ tuyển thủ / kỹ năng
+        _terrOrigZoomInnerDraw(m);
+
+        // 2. Phủ lớp màu Lãnh Thổ Kiểm Soát (Soft Territory Influence Tiles - Độ trong suốt tinh tế 0.14 nên không che khuất bất cứ chi tiết nào!)
+        if (TERRITORY_ENGINE.showOverlay && TERRITORY_ENGINE.cells.length > 0) {
+            const R = TERRITORY_ENGINE.gridRes;
+            const cellW = W / R;
+            const cellH = H / R;
+            ctx.save();
+            for (const c of TERRITORY_ENGINE.cells) {
+                const intensity = Math.min(0.19, 0.07 + Math.abs(c.val) * 0.12);
+                ctx.fillStyle = c.val > 0
+                    ? `rgba(0, 229, 176, ${intensity})`
+                    : `rgba(255, 70, 85, ${intensity})`;
+                ctx.fillRect(c.rx * cellW + 1, c.ry * cellH + 1, cellW - 2, cellH - 2);
+            }
+            ctx.restore();
+        }
+
+        // 3. Vẽ Tia Laser Sắc Lạnh của Khẩu Operator ($4,700) & Điểm Chặn Cắt Tia Khi Bị Đè Smoke!
+        TERRITORY_ENGINE.activeOpLasers.forEach(ray => {
+            // Tôn trọng Fog of War: Chỉ thấy tia Laser của Sniper địch khi Sniper địch đã bị phát hiện (hoặc tắt Fog of War)!
+            if (!ray.isUs && fogOfWarEnabled && (m.phase === "ACTION" || m.phase === "POSTPLANT") && !ray.shooter.isSpotted) {
+                return;
+            }
+
+            const x1 = ray.x1 * W, y1 = ray.y1 * H;
+            const x2 = ray.x2 * W, y2 = ray.y2 * H;
+            const laserCol = ray.isUs ? "#00f0ff" : "#ff2e43";
+
+            ctx.save();
+            // Ánh sáng Laser mảnh xuyên hành lang
+            ctx.strokeStyle = laserCol;
+            ctx.lineWidth = ray.shooter.fireCooldown > 0 ? 1.0 : 2.0;
+            ctx.globalAlpha = ray.shooter.fireCooldown > 0 ? 0.35 : 0.88; // Mờ đi trong 1.55s khi Sniper đang kéo khóa nòng nạp đạn!
+            ctx.shadowColor = laserCol;
+            ctx.shadowBlur = 8;
+            if (ray.blockedBySmoke) ctx.setLineDash([5, 3]);
+
+            ctx.beginPath();
+            ctx.moveTo(x1, y1);
+            ctx.lineTo(x2, y2);
+            ctx.stroke();
+
+            // Chấm tâm Hồng ngoại (Red Dot) ở điểm cuối chạm tường hoặc chạm Smoke
+            ctx.setLineDash([]);
+            ctx.fillStyle = ray.blockedBySmoke ? "#e5b84b" : laserCol;
+            ctx.beginPath();
+            ctx.arc(x2, y2, ray.blockedBySmoke ? 4.2 : 3.0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Nếu tia Operator bị Smoke chặn cụt -> Hiện ký hiệu nhỏ báo đã khóa góc Op thành công!
+            if (ray.blockedBySmoke) {
+                ctx.fillStyle = "#e5b84b";
+                ctx.font = "900 8px Segoe UI";
+                ctx.textAlign = "center";
+                ctx.fillText("💨 BLOCKED", x2, y2 - 7);
+            } else if (ray.shooter.fireCooldown <= 0) {
+                // Ký hiệu cảnh báo đường ngắm tử thần ở giữa tia
+                const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
+                ctx.fillStyle = "rgba(8, 12, 18, 0.85)";
+                ctx.fillRect(mx - 20, my - 7, 40, 12);
+                ctx.fillStyle = laserCol;
+                ctx.font = "900 8px Segoe UI";
+                ctx.textAlign = "center";
+                ctx.fillText("🎯 OP LINE", mx, my + 2);
+            }
+            ctx.restore();
+        });
+    };
+
+    if (sc > 1.01) {
+        ctx.clearRect(0, 0, W, H);
+        ctx.save();
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(sc, sc);
+        ctx.translate(-TACTICAL_CAMERA.curX * W, -TACTICAL_CAMERA.curY * H);
+        renderWorldWithTerritoryAndLasers();
+        ctx.restore();
+
+        ctx.save();
+        ctx.fillStyle = "rgba(8, 14, 22, 0.86)";
+        ctx.strokeStyle = "rgba(0, 229, 176, 0.45)";
+        ctx.lineWidth = 1;
+        ctx.fillRect(12, H - 28, 152, 18);
+        ctx.strokeRect(12, H - 28, 152, 18);
+        ctx.fillStyle = "#00e5b0";
+        ctx.font = "800 9.5px Segoe UI";
+        ctx.textAlign = "left";
+        ctx.fillText(`🔍 SPOTLIGHT ZOOM ${sc.toFixed(2)}x`, 19, H - 15.5);
+        ctx.restore();
+    } else {
+        renderWorldWithTerritoryAndLasers();
+    }
+};
+
+// Khởi chạy ngay lập tức
+setTimeout(() => {
+    injectTerritoryAndOpUI();
+    if (state?.match) recomputeTerritoryInfluence(state.match);
+}, 250);
+// =========================================================================
+// 23. HỆ THỐNG AUTO TRONG TRẬN ĐẤU (AUTO-PLAY LIÊN TỤC, AUTO-IGL CẦM QUÂN & QUICK SIM)
+// =========================================================================
+
+const AUTO_COACH = {
+    autoPlayRounds: false,   // Tự động Hạ Rào -> Qua Hiệp -> Tự xử lý Clutch Modal
+    autoIGLDecisions: false, // Trợ lý tự gọi Rotate / Execute / Save / Timeout / Cứu Spike
+    transitionTimer: 0,      // Đếm nhịp nghỉ 1.5s giữa các hiệp để kịp nhìn bảng điểm
+    lastIGLCallRound: -1,
+    lastLossStreakChecked: 0,
+    supervisorInterval: null
+};
+
+// 1. TIÊM GIAO DIỆN NÚT AUTO NGAY TRÊN THANH TỐC ĐỘ & BẢNG ĐIỀU KHIỂN CHIẾN THUẬT
+function injectAutoMatchControls() {
+    // A. Nút [🤖 AUTO] gọn ngay cạnh nút tốc độ 1x 2x 4x dưới chân Sa bàn
+    const speedGroup = document.querySelector('.fm-speed-group');
+    if (speedGroup && !document.getElementById('spd-auto-btn')) {
+        const quickAutoBtn = document.createElement('button');
+        quickAutoBtn.id = 'spd-auto-btn';
+        quickAutoBtn.className = 'speed-btn';
+        quickAutoBtn.innerHTML = '🤖 AUTO: TẮT';
+        quickAutoBtn.title = 'Tự động chạy liên tục qua các hiệp & để IGL tự điều phối bài đánh';
+        quickAutoBtn.onclick = () => toggleFullAutoMatch();
+        speedGroup.insertBefore(quickAutoBtn, speedGroup.firstChild);
+    }
+
+    // B. Thanh 4 nút điều khiển Auto chuyên sâu & Tua nhanh kết quả ngay phía trên nút Hạ Rào
+    const startBtn = document.getElementById('btn-start-round');
+    if (startBtn && startBtn.parentElement && !document.getElementById('fm-auto-control-bar')) {
+        const bar = document.createElement('div');
+        bar.id = 'fm-auto-control-bar';
+        bar.className = 'fm-auto-bar';
+        bar.innerHTML = `
+            <button class="btn-auto-mode" id="btn-toggle-autoplay" onclick="toggleAutoPlayRounds()" title="Tự động mua súng, hạ rào và chuyển sang hiệp tiếp theo không cần bấm tay">
+                🤖 Auto Qua Hiệp: TẮT
+            </button>
+            <button class="btn-auto-mode" id="btn-toggle-autoigl" onclick="toggleAutoIGL()" title="Trợ lý IGL tự động gọi Xả đồ, Rotate khi địch Stack, Cứu Spike, Lùi Save súng và gọi Timeout">
+                🧠 Auto-IGL Gọi Bài: TẮT
+            </button>
+            <button class="btn-sim-fast" onclick="quickSimSingleRound()" title="Tính toán kết quả nhanh cho riêng hiệp đấu hiện tại">
+                ⏩ Sim Hiệp Này
+            </button>
+            <button class="btn-sim-fast" onclick="quickSimEntireMap()" title="Mô phỏng nhanh toàn bộ các hiệp còn lại của Map đấu này">
+                ⚡ Sim Hết Map
+            </button>
+        `;
+        startBtn.parentElement.insertAdjacentElement('beforebegin', bar);
+    }
+
+    syncAutoButtonsUI();
+}
+
+function syncAutoButtonsUI() {
+    const spdBtn = document.getElementById('spd-auto-btn');
+    const playBtn = document.getElementById('btn-toggle-autoplay');
+    const iglBtn = document.getElementById('btn-toggle-autoigl');
+
+    const fullOn = AUTO_COACH.autoPlayRounds;
+    if (spdBtn) {
+        spdBtn.classList.toggle('active', fullOn);
+        spdBtn.innerHTML = fullOn ? '🤖 AUTO: BẬT' : '🤖 AUTO: TẮT';
+    }
+    if (playBtn) {
+        playBtn.classList.toggle('active-auto', AUTO_COACH.autoPlayRounds);
+        playBtn.innerHTML = AUTO_COACH.autoPlayRounds ? '🤖 Auto Qua Hiệp: BẬT' : '🤖 Auto Qua Hiệp: TẮT';
+    }
+    if (iglBtn) {
+        iglBtn.classList.toggle('active-igl', AUTO_COACH.autoIGLDecisions);
+        iglBtn.innerHTML = AUTO_COACH.autoIGLDecisions ? '🧠 Auto-IGL Gọi Bài: BẬT' : '🧠 Auto-IGL Gọi Bài: TẮT';
+    }
+}
+
+// Bấm nút [🤖 AUTO] trên thanh tốc độ sẽ bật/tắt đồng thời cả Auto Qua Hiệp lẫn Auto-IGL
+function toggleFullAutoMatch() {
+    const nextState = !AUTO_COACH.autoPlayRounds;
+    AUTO_COACH.autoPlayRounds = nextState;
+    AUTO_COACH.autoIGLDecisions = nextState;
+    AUTO_COACH.transitionTimer = 0;
+    syncAutoButtonsUI();
+
+    if (nextState) {
+        if (isSimPaused) {
+            const pauseBtn = document.getElementById('spd-pause');
+            if (pauseBtn) togglePauseSim(pauseBtn);
+        }
+        setAssManAdvice('🤖 ĐÃ BẬT CHẾ ĐỘ AUTO TOÀN DIỆN: Trợ lý HLV & IGL sẽ tự động điều hành mua súng, gọi bài giữa hiệp và chuyển round liên tục!');
+    } else {
+        setAssManAdvice('✋ Đã tắt Auto — Toàn quyền điều khiển nhịp độ hiệp đấu trở lại tay bạn.');
+    }
+}
+
+function toggleAutoPlayRounds() {
+    AUTO_COACH.autoPlayRounds = !AUTO_COACH.autoPlayRounds;
+    AUTO_COACH.transitionTimer = 0;
+    syncAutoButtonsUI();
+}
+
+function toggleAutoIGL() {
+    AUTO_COACH.autoIGLDecisions = !AUTO_COACH.autoIGLDecisions;
+    syncAutoButtonsUI();
+}
+
+// =========================================================================
+// 2. BỘ NÃO GIÁM SÁT AUTO ĐỘC LẬP (CHẠY MỖI 350MS ĐỂ KHÔNG BAO GIỜ KẸT Ở BUY / ENDROUND / CLUTCH)
+// =========================================================================
+function runAutoSupervisorTick() {
+    const m = state?.match;
+    const simSec = document.getElementById('sim-section');
+    if (!m || !simSec || simSec.style.display === 'none') return;
+
+    // Nếu Map hoặc Series Bo3 đã kết thúc hoàn toàn -> Tạm nghỉ chờ HLV bấm sang Map mới (để còn kịp chọn Tướng!)
+    const nextMapBtn = document.getElementById('btn-next-bo3-map');
+    const newMatchBtn = document.getElementById('btn-new-match');
+    if (m.seriesFinished || (nextMapBtn && nextMapBtn.style.display !== 'none') || (newMatchBtn && newMatchBtn.style.display !== 'none')) {
+        return;
+    }
+
+    // A. TỰ ĐỘNG GIẢI QUYẾT HỘP THOẠI DỪNG HÌNH CLUTCH 1vX NẾU ĐANG BẬT AUTO!
+    const clutchModal = document.getElementById('fm-clutch-modal');
+    if (clutchModal && clutchModal.style.display === 'flex' && (AUTO_COACH.autoPlayRounds || AUTO_COACH.autoIGLDecisions)) {
+        AUTO_COACH.transitionTimer += 0.35;
+        if (AUTO_COACH.transitionTimer >= 1.2) {
+            AUTO_COACH.transitionTimer = 0;
+            const hero = m.playersState.find(p => p.alive);
+            let bestChoice = 'MINDGAME';
+            if (hero) {
+                if (hero.aim >= hero.clutch && hero.aim >= hero.sense) bestChoice = 'SWING';
+                else if (hero.sense > hero.clutch) bestChoice = 'OFFANGLE';
+            }
+            resolveClutchDecision(bestChoice);
+        }
+        return;
+    }
+
+    if (isSimPaused) return;
+
+    // B. AUTO-IGL: TỰ ĐỘNG GỌI TIMEOUT KHI ĐỘI BỊ TÂM LÝ HOẶC ĐỊCH LÊN CHUỖI THẮNG DÀI (TRONG BUY PHASE)
+    if (AUTO_COACH.autoIGLDecisions && m.phase === "BUY" && m.timeoutsLeft > 0) {
+        const tiltedCount = m.playersState.filter(p => (p.confidence ?? 50) <= 28).length;
+        const losingMomentum = m.lossStreakUs >= 2 && m.round >= 4 && AUTO_COACH.lastLossStreakChecked !== m.round;
+        if (tiltedCount >= 2 || (losingMomentum && m.scoreThem > m.scoreUs)) {
+            AUTO_COACH.lastLossStreakChecked = m.round;
+            callTacticalTimeout();
+        }
+    }
+
+    // C. AUTO-PLAY: TỰ ĐỘNG HẠ RÀO TỪ BUY PHASE & TỰ QUA HIỆP MỚI TỪ ENDROUND
+    if (AUTO_COACH.autoPlayRounds && (m.phase === "BUY" || m.phase === "ENDROUND")) {
+        const startBtn = document.getElementById('btn-start-round');
+        if (startBtn && !startBtn.disabled) {
+            AUTO_COACH.transitionTimer += 0.35;
+            // Nghỉ 1.4 giây ở Buy Phase / End Round để người xem kịp nhìn kinh tế và tỉ số rồi tự bấm tiếp!
+            if (AUTO_COACH.transitionTimer >= 1.4) {
+                AUTO_COACH.transitionTimer = 0;
+                // Nếu ở Buy Phase và bật Auto-IGL, tự động chọn cấu trúc vây hãm linh hoạt để AI địch không bắt bài!
+                if (m.phase === "BUY" && AUTO_COACH.autoIGLDecisions) {
+                    const tacSel = document.getElementById('select-tactic');
+                    const buySel = document.getElementById('select-buy');
+                    if (buySel && buySel.value !== 'auto') {
+                        buySel.value = 'auto';
+                        applyTeamBuyPolicy();
+                    }
+                    if (tacSel) {
+                        const opts = ['default', 'split', 'exec', 'fake'];
+                        tacSel.value = opts[(m.round + m.scoreUs) % opts.length];
+                    }
+                }
+                startBtn.click();
+            }
+        }
+        return;
+    }
+
+    // D. AUTO-IGL GIỮA HIỆP (MID-ROUND TACTICAL AI CO-PILOT)
+    if (AUTO_COACH.autoIGLDecisions && (m.phase === "ACTION" || m.phase === "POSTPLANT")) {
+        const aliveUs = m.playersState.filter(p => p.alive);
+        const aliveThem = m.oppPlayersState.filter(p => p.alive);
+        if (aliveUs.length === 0 || aliveThem.length === 0) return;
+
+        // 1. Ưu tiên khẩn cấp: Spike đang bị rơi dưới đất ở phe Công -> Tự động cắt Smoke ra nhặt lại Spike ngay!
+        if (m.ourSide === "ATTACKER" && m.droppedSpike && !m.spikePlanted) {
+            const runners = aliveUs.some(p => p.behaviorTag === "💣 RECOVER SPIKE!");
+            if (!runners && typeof orderSmokeAndRecoverSpike === 'function') {
+                orderSmokeAndRecoverSpike();
+                return;
+            }
+        }
+
+        // 2. Quyết định Bảo Toàn Kinh Tế (Save Súng): Nếu quân số thua thiệt quá nặng (1v4, 1v5, hoặc 2v5 cầm súng đắt tiền) -> Gọi Lùi Save Súng!
+        const hasExpensiveGuns = aliveUs.some(p => ["Vandal", "Phantom", "Operator"].includes(p.weapon));
+        const impossibleRetake = (m.ourSide === "DEFENDER" && m.spikePlanted && aliveThem.length - aliveUs.length >= 3 && m.clockSec <= 26);
+        const impossibleAttack = (m.ourSide === "ATTACKER" && !m.spikePlanted && aliveUs.length === 1 && aliveThem.length >= 4 && m.clockSec <= 38);
+
+        if (!m.savingMode && hasExpensiveGuns && (impossibleRetake || impossibleAttack) && m.scoreThem < 12) {
+            issueMidRoundCall('save');
+            addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🧠 <strong>AUTO-IGL:</strong> Đánh giá tỷ lệ thắng quá thấp — Ra lệnh <strong>Lùi Save Súng</strong> giữ kinh tế cho hiệp sau!`, 'log-sys');
+            return;
+        }
+
+        // Mỗi hiệp IGL chỉ ra 1-2 quyết định chuyển hướng lớn (Rotate hoặc Set-Play/Execute) để đội hình không bị giật cục
+        if (AUTO_COACH.lastIGLCallRound === m.round || m.spikePlanted || m.savingMode) return;
+
+        if (m.ourSide === "ATTACKER") {
+            // 3. Phát hiện ổ phục kích / Địch Stack đông (>= 3 kẻ địch lộ diện trước mặt hoặc trúng bài Anti-Strat) -> Gọi Rotate đổi Site ngay!
+            const graph = getMapGraph(m.pickedMap);
+            const siteNode = graph.nodes[graph.sites[m.targetSite]];
+            const enemiesNearTarget = siteNode
+                ? aliveThem.filter(e => e.isSpotted && Math.hypot(e.nx - siteNode.x, e.ny - siteNode.y) < 0.24).length
+                : 0;
+            const enemyOpHolding = typeof TERRITORY_ENGINE !== 'undefined' &&
+                TERRITORY_ENGINE.activeOpLasers.some(r => !r.isUs && r.shooter.isSpotted && !r.blockedBySmoke);
+
+            if ((enemiesNearTarget >= 3 || enemyOpHolding) && m.clockSec >= 42) {
+                AUTO_COACH.lastIGLCallRound = m.round;
+                issueMidRoundCall('rotate');
+                addLog(`<span class="log-time">[${formatTime(m.clockSec)}]</span> 🧠 <strong>AUTO-IGL READ:</strong> Phát hiện phòng tuyến địch dày đặc${enemyOpHolding ? ' (có Tia Operator)' : ''} tại ${m.targetSite} — Lập tức gọi <strong>Rotate Đổi Cánh</strong>!`, 'log-sys');
+                return;
+            }
+
+            // 4. Đúng nhịp chín muồi (Đồng hồ xuống 64s hoặc Đội kiểm soát >= 54% Bản đồ) -> Tự tung Bài Tủ Playbook (F1/F2) hoặc lệnh Xả Đồ Vào Site!
+            const goodSpace = typeof TERRITORY_ENGINE !== 'undefined' && TERRITORY_ENGINE.usPct >= 54;
+            if ((m.clockSec <= 65 || goodSpace) && m.execPhaseState === "DEFAULT_HOLD") {
+                AUTO_COACH.lastIGLCallRound = m.round;
+                if (!m._setPlayUsedThisRound && typeof executeCustomSetPlay === 'function' && Math.random() < 0.55) {
+                    const slot = m.targetSite.includes("B") ? "F2" : "F1";
+                    executeCustomSetPlay(slot);
+                } else {
+                    issueMidRoundCall('exec');
+                }
+            }
+        } else {
+            // 5. Khi ở phe Phòng Thủ: Nếu có tuyển thủ sát mốc đầy Ultimate và đầu hiệp đang yên tĩnh -> Điều ra ăn Ngọc Ult Orb!
+            const nearUlt = aliveUs.some(p => p.ultMax - p.ultPoints === 1);
+            if (nearUlt && m.clockSec >= 75 && m.clockSec <= 86 && typeof orderClaimUltOrb === 'function') {
+                AUTO_COACH.lastIGLCallRound = m.round;
+                orderClaimUltOrb();
+            }
+        }
+
+        // 6. Tự động kích hoạt Ultimate của tuyển thủ nếu họ đầy điểm trong pha giao tranh căng thẳng mà chưa kịp bật
+        const ultReadyPlayerIdx = m.playersState.findIndex(p => p.alive && p.ultPoints >= p.ultMax);
+        if (ultReadyPlayerIdx !== -1 && (m.spikePlanted || m.execPhaseState === "ENTRY_GO") && aliveUs.length <= aliveThem.length + 1) {
+            executeAgentUltimate(m, m.playersState[ultReadyPlayerIdx], true, false);
+        }
+    }
+}
+
+// =========================================================================
+// 3. TÍNH NĂNG MÔ PHỎNG NHANH TỨC THÌ (⏩ SIM HIỆP NÀY & ⚡ SIM HẾT MAP CHUẨN FM)
+// =========================================================================
+function quickSimSingleRound() {
+    const m = state?.match;
+    if (!m || m.seriesFinished) return false;
+
+    const nextMapBtn = document.getElementById('btn-next-bo3-map');
+    const newMatchBtn = document.getElementById('btn-new-match');
+    if ((nextMapBtn && nextMapBtn.style.display !== 'none') || (newMatchBtn && newMatchBtn.style.display !== 'none')) {
+        return false;
+    }
+
+    // Nếu đang dừng ở màn hình kết thúc hiệp trước -> Chuyển sang Buy Phase hiệp mới trước khi tính toán
+    if (m.phase === "ENDROUND") {
+        startBuyPhaseFM27();
+    }
+    // Nếu đang ở Buy Phase -> Triển khai trang bị súng ống thật cho cả 2 đội trước khi đọ sức mạnh!
+    if (m.phase === "BUY") {
+        launchActionFM27();
+    }
+
+    // Đóng hộp thoại Clutch nếu đang mở
+    const clutchModal = document.getElementById('fm-clutch-modal');
+    if (clutchModal) clutchModal.style.display = 'none';
+    isSimPaused = false;
+
+    // Tính tỷ lệ thắng thực tế dựa trên: Hỏa lực Súng + Giáp + Chỉ số OVR Tuyển thủ + Patch Synergy
+    const calcTeamCombatPower = (list) => list.reduce((sum, p) => {
+        if (!p.alive) return sum;
+        const gunPwr = (typeof getWeaponInfo === 'function' ? getWeaponInfo(p.weapon).power : 4.0) * 8.5;
+        const armorPwr = (p.armor || 0) * 0.35;
+        const skillPwr = (p.aim * 0.4 + p.sense * 0.3 + p.clutch * 0.3);
+        const mentalMod = ((p.confidence ?? 50) - 50) * 0.15;
+        return sum + gunPwr + armorPwr + skillPwr + mentalMod;
+    }, 0);
+
+    const usPower = calcTeamCombatPower(m.playersState) + (m.synergyBonus || 0) * 6;
+    const themPower = calcTeamCombatPower(m.oppPlayersState);
+    const winProb = Math.max(0.15, Math.min(0.85, 0.5 + (usPower - themPower) / 360));
+    const weWin = Math.random() < winProb;
+
+    // Phân bổ K/D/A, ACS, Tiền thưởng mạng (+$200) và số người sống sót giữ súng (Carryover) hợp lý như đấu thật!
+    const winners = weWin ? m.playersState : m.oppPlayersState;
+    const losers = weWin ? m.oppPlayersState : m.playersState;
+
+    // Số người ngã xuống bên đội thắng (0 đến 4 người)
+    const winnerDeaths = Math.min(4, Math.floor(Math.random() * (Math.abs(usPower - themPower) > 65 ? 3 : 5)));
+    // Đội thua chết hết 5 người (hoặc 1 người sống sót Save súng 20% trường hợp)
+    const loserSavedOne = Math.random() < 0.18;
+    const loserDeaths = loserSavedOne ? 4 : 5;
+
+    // Đánh dấu người sống / chết để Engine Kinh Tế Riot tính chuẩn tiền giữ súng và phạt Save $1,000!
+    const shuffledWin = [...winners].sort(() => Math.random() - 0.5);
+    shuffledWin.forEach((p, idx) => {
+        if (idx < winnerDeaths) { p.alive = false; p.hp = 0; p.deaths++; }
+        else { p.alive = true; p.hp = Math.max(22, Math.round(100 - Math.random() * 55)); }
+    });
+
+    const shuffledLose = [...losers].sort(() => Math.random() - 0.5);
+    shuffledLose.forEach((p, idx) => {
+        if (idx < loserDeaths) { p.alive = false; p.hp = 0; p.deaths++; }
+        else { p.alive = true; p.hp = Math.max(30, p.hp); }
+    });
+
+    // Cộng Kills, Assists, Ult Points & +$200 Creds mỗi mạng
+    const distributeKills = (team, totalKillsToAward, isFirstBloodTeam) => {
+        for (let k = 0; k < totalKillsToAward; k++) {
+            const fragger = team.sort((a, b) => (b.aim + Math.random() * 25) - (a.aim + Math.random() * 25))[0];
+            fragger.kills++;
+            fragger.creds = Math.min(9000, (fragger.creds || 0) + 200);
+            fragger.ultPoints = Math.min(fragger.ultMax, fragger.ultPoints + 1);
+            fragger.combatScoreTotal = (fragger.combatScoreTotal || 0) + (k === 0 && isFirstBloodTeam ? 210 : 155);
+            if (k === 0 && isFirstBloodTeam) {
+                fragger.fb = (fragger.fb || 0) + 1;
+                if (team === m.playersState) m.fbUs++; else m.fbThem++;
+            }
+            const assister = team.find(a => a !== fragger && Math.random() < 0.45);
+            if (assister) assister.assists++;
+        }
+    };
+
+    const usGotFB = Math.random() < winProb;
+    distributeKills(winners, loserDeaths, weWin ? usGotFB : !usGotFB);
+    distributeKills(losers, winnerDeaths, weWin ? !usGotFB : usGotFB);
+
+    // Ghi nhận Đặt / Gỡ Spike hợp lý cho chỉ số thống kê
+    const plantedSim = Math.random() < 0.58;
+    if (plantedSim) {
+        const atkList = m.ourSide === "ATTACKER" ? m.playersState : m.oppPlayersState;
+        const planter = atkList[Math.floor(Math.random() * atkList.length)];
+        planter.plants = (planter.plants || 0) + 1;
+        atkList.forEach(p => { p.creds = Math.min(9000, (p.creds || 0) + 300); });
+
+        if ((weWin && m.ourSide === "DEFENDER") || (!weWin && m.ourSide === "ATTACKER")) {
+            const defList = (m.ourSide === "DEFENDER" ? m.playersState : m.oppPlayersState).filter(p => p.alive);
+            if (defList[0]) defList[0].defuses = (defList[0].defuses || 0) + 1;
+        }
+    }
+
+    const winReason = loserSavedOne
+        ? `QUICK SIM • Kiểm soát hoàn toàn ${m.targetSite} (Địch phải rút 1 người Save súng)`
+        : (plantedSim ? `QUICK SIM • Giao tranh Post-Plant thắng lợi tại ${m.targetSite}` : `QUICK SIM • Quét sạch đội hình đối phương tại ${m.targetSite}`);
+
+    concludeRoundFM27(weWin, winReason);
+    return true;
+}
+
+// Mô phỏng tức thì toàn bộ các hiệp còn lại cho tới khi phân định thắng thua Map hiện tại!
+function quickSimEntireMap() {
+    const m = state?.match;
+    if (!m || m.seriesFinished) return;
+
+    let guard = 0;
+    while (guard < 40) {
+        guard++;
+        const nextMapBtn = document.getElementById('btn-next-bo3-map');
+        const newMatchBtn = document.getElementById('btn-new-match');
+        if (m.seriesFinished || (nextMapBtn && nextMapBtn.style.display !== 'none') || (newMatchBtn && newMatchBtn.style.display !== 'none')) {
+            break;
+        }
+        const ok = quickSimSingleRound();
+        if (!ok) break;
+    }
+    setAssManAdvice(`⚡ Đã mô phỏng hoàn tất Map ${m.pickedMap} với tỉ số ${m.scoreUs} - ${m.scoreThem}!`);
+}
+
+// Tự động gắn các nút Auto mỗi khi dựng giao diện trận đấu & khởi chạy bộ giám sát 350ms
+const _autoOrigRenderPanels = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _autoOrigRenderPanels();
+    injectAutoMatchControls();
+};
+
+if (!AUTO_COACH.supervisorInterval) {
+    AUTO_COACH.supervisorInterval = setInterval(runAutoSupervisorTick, 350);
+}
+setTimeout(injectAutoMatchControls, 250);

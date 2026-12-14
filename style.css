@@ -822,3 +822,119 @@ td { padding: 9px 10px; border-bottom: 1px solid var(--val-border); font-size: 0
 .vhp-abil-box.ult-ready .vhp-abil-key {
     color: var(--val-gold);
 }
+/* ==========================================================================
+   MODULE 22: THANH KÉO CO KIỂM SOÁT LÃNH THỔ (LIVE MAP CONTROL BAR)
+   ========================================================================== */
+.fm-map-control-strip {
+    width: 100%;
+    max-width: 620px;
+    background: #0b1119;
+    border: 1px solid #223447;
+    border-radius: 6px;
+    padding: 5px 10px;
+    margin-bottom: 7px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.71rem;
+    font-weight: 900;
+}
+
+.mc-label-us {
+    color: var(--val-teal);
+    white-space: nowrap;
+    min-width: 118px;
+}
+
+.mc-label-them {
+    color: var(--val-red);
+    white-space: nowrap;
+    min-width: 72px;
+    text-align: right;
+}
+
+.mc-bar-track {
+    flex: 1;
+    height: 7px;
+    background: rgba(255, 70, 85, 0.35);
+    border-radius: 4px;
+    overflow: hidden;
+    display: flex;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mc-bar-us {
+    height: 100%;
+    background: linear-gradient(90deg, #00b894, #00e5b0);
+    transition: width 0.35s ease;
+}
+
+.mc-bar-neutral {
+    height: 100%;
+    background: #1b2836;
+    transition: width 0.35s ease;
+}
+/* ==========================================================================
+   MODULE 23: AUTO-COACH, AUTO-PLAY & INSTANT SIM CONTROLS
+   ========================================================================== */
+.fm-auto-bar {
+    display: grid;
+    grid-template-columns: 1.15fr 1.15fr 0.85fr 0.85fr;
+    gap: 6px;
+    margin-top: 8px;
+    padding: 7px;
+    background: #091018;
+    border: 1px solid #223548;
+    border-radius: 6px;
+}
+@media (max-width: 720px) {
+    .fm-auto-bar { grid-template-columns: 1fr 1fr; }
+}
+
+.btn-auto-mode {
+    background: #131f2e;
+    border: 1px solid #2c4157;
+    color: #cbd7e4;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 0.71rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: 0.15s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+}
+.btn-auto-mode:hover {
+    border-color: var(--val-teal);
+    color: #fff;
+}
+.btn-auto-mode.active-auto {
+    background: linear-gradient(90deg, rgba(0, 229, 176, 0.24), rgba(0, 240, 255, 0.14));
+    border-color: var(--val-teal);
+    color: var(--val-teal);
+    box-shadow: 0 0 10px rgba(0, 229, 176, 0.3);
+}
+.btn-auto-mode.active-igl {
+    background: linear-gradient(90deg, rgba(229, 184, 75, 0.24), rgba(255, 159, 67, 0.14));
+    border-color: var(--val-gold);
+    color: var(--val-gold);
+}
+
+.btn-sim-fast {
+    background: #1b1828;
+    border: 1px solid #483868;
+    color: #dcd0ff;
+    border-radius: 4px;
+    padding: 6px 8px;
+    font-size: 0.7rem;
+    font-weight: 800;
+    cursor: pointer;
+    transition: 0.15s;
+}
+.btn-sim-fast:hover {
+    background: #2b2342;
+    border-color: #a55eea;
+    color: #fff;
+}
