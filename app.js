@@ -9162,3 +9162,259 @@ setTimeout(() => {
         }).join('');
     }, 180);
 })();
+// =========================================================================
+// 30. UNIVERSAL MAP SUITE HARDENING (ALL MAPS GRAPH, NAVGRID, SYNC & SAFE RENDER)
+//     - Chuẩn hóa tên mọi map (Sunset, Lotus, Pearl, Split, Bind, Haven, Ascent, Fracture, Breeze, Icebox...)
+//     - Đảm bảo mọi map đều có graph (nodes/edges/sites/chokes) & navGrid hợp lệ
+//     - Đồng bộ pickedMap <-> seriesMaps và chống đứng hình khi chuyển map
+// =========================================================================
+(function hardenAllMatchMaps35() {
+    if (window.__VCT_ALL_MAPS_35_LOADED__) return;
+    window.__VCT_ALL_MAPS_35_LOADED__ = true;
+
+    const CANONICAL_MAPS = [
+        "Ascent", "Bind", "Haven", "Split", "Lotus",
+        "Pearl", "Fracture", "Sunset", "Breeze", "Icebox", "Abyss"
+    ];
+
+    function normKey(raw) {
+        const s = String(raw || "").trim();
+        if (!s) return "Ascent";
+        const found = CANONICAL_MAPS.find(m => m.toLowerCase() === s.toLowerCase());
+        if (found) return found;
+        return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    // Graph mẫu chuẩn cho map 2 Site (A / B)
+    function makeTwoSiteGraph(mapLabel, siteALabel, siteBLabel) {
+        return {
+            mapName: mapLabel,
+            sites: {
+                "Site A": "siteA",
+                "Site B": "siteB"
+            },
+            chokes: {
+                "Site A": "aMain",
+                "Site B": "bMain",
+                "Mid": "midCenter"
+            },
+            nodes: {
+                atkSpawn:  { x: 0.18, y: 0.84, label: "ATK Spawn" },
+                defSpawn:  { x: 0.82, y: 0.16, label: "DEF Spawn" },
+                aMain:     { x: 0.24, y: 0.40, label: `${siteALabel || "A"} Main` },
+                siteA:     { x: 0.36, y: 0.22, label: "Site A" },
+                aLink:     { x: 0.56, y: 0.24, label: "A Link" },
+                midCenter: { x: 0.48, y: 0.50, label: "Mid" },
+                midEntry:  { x: 0.34, y: 0.64, label: "Mid Bottom" },
+                bMain:     { x: 0.46, y: 0.80, label: `${siteBLabel || "B"} Main` },
+                siteB:     { x: 0.74, y: 0.68, label: "Site B" },
+                bLink:     { x: 0.72, y: 0.42, label: "B Link" }
+            },
+            edges: [
+                ["atkSpawn", "aMain"], ["atkSpawn", "midEntry"], ["atkSpawn", "bMain"],
+                ["aMain", "siteA"], ["aMain", "midCenter"],
+                ["siteA", "aLink"], ["aLink", "midCenter"], ["aLink", "defSpawn"],
+                ["midEntry", "midCenter"], ["midEntry", "bMain"],
+                ["midCenter", "bLink"], ["bMain", "siteB"],
+                ["siteB", "bLink"], ["bLink", "defSpawn"]
+            ]
+        };
+    }
+
+    // Graph mẫu cho map 3 Site (Haven / Lotus)
+    function makeThreeSiteGraph(mapLabel) {
+        return {
+            mapName: mapLabel,
+            sites: {
+                "Site A": "siteA",
+                "Site B": "siteB",
+                "Site C": "siteC"
+            },
+            chokes: {
+                "Site A": "aMain",
+                "Site B": "bMain",
+                "Site C": "cMain"
+            },
+            nodes: {
+                atkSpawn: { x: 0.16, y: 0.82, label: "ATK Spawn" },
+                defSpawn: { x: 0.84, y: 0.20, label: "DEF Spawn" },
+                aMain:    { x: 0.22, y: 0.36, label: "A Main" },
+                siteA:    { x: 0.34, y: 0.18, label: "Site A" },
+                aLink:    { x: 0.52, y: 0.20, label: "A Link" },
+                bMain:    { x: 0.44, y: 0.56, label: "B Main" },
+                siteB:    { x: 0.54, y: 0.42, label: "Site B" },
+                cMain:    { x: 0.42, y: 0.82, label: "C Main" },
+                siteC:    { x: 0.76, y: 0.74, label: "Site C" },
+                cLink:    { x: 0.74, y: 0.46, label: "C Link" }
+            },
+            edges: [
+                ["atkSpawn", "aMain"], ["atkSpawn", "bMain"], ["atkSpawn", "cMain"],
+                ["aMain", "siteA"], ["aMain", "bMain"],
+                ["siteA", "aLink"], ["aLink", "siteB"], ["aLink", "defSpawn"],
+                ["bMain", "siteB"], ["bMain", "cMain"],
+                ["siteB", "cLink"], ["cMain", "siteC"],
+                ["siteC", "cLink"], ["cLink", "defSpawn"]
+            ]
+        };
+    }
+
+    const FALLBACK_GRAPHS = {
+        Sunset:   makeTwoSiteGraph("Sunset", "A", "B"),
+        Ascent:   makeTwoSiteGraph("Ascent", "A", "B"),
+        Bind:     makeTwoSiteGraph("Bind", "A", "B"),
+        Split:    makeTwoSiteGraph("Split", "A", "B"),
+        Pearl:    makeTwoSiteGraph("Pearl", "A", "B"),
+        Fracture: makeTwoSiteGraph("Fracture", "A", "B"),
+        Breeze:   makeTwoSiteGraph("Breeze", "A", "B"),
+        Icebox:   makeTwoSiteGraph("Icebox", "A", "B"),
+        Abyss:    makeTwoSiteGraph("Abyss", "A", "B"),
+        Haven:    makeThreeSiteGraph("Haven"),
+        Lotus:    makeThreeSiteGraph("Lotus")
+    };
+
+    function sanitizeGraph(g, canon) {
+        const base = FALLBACK_GRAPHS[canon] || makeTwoSiteGraph(canon, "A", "B");
+        if (!g || typeof g !== 'object') return base;
+
+        const nodes = (g.nodes && typeof g.nodes === 'object' && Object.keys(g.nodes).length >= 4)
+            ? g.nodes
+            : base.nodes;
+
+        const validKeys = new Set(Object.keys(nodes));
+        let edges = Array.isArray(g.edges) ? g.edges.filter(e => Array.isArray(e) && e.length >= 2 && validKeys.has(e[0]) && validKeys.has(e[1])) : [];
+        if (edges.length === 0) {
+            edges = base.edges.filter(e => validKeys.has(e[0]) && validKeys.has(e[1]));
+        }
+
+        let sites = (g.sites && typeof g.sites === 'object' && Object.keys(g.sites).length > 0)
+            ? g.sites
+            : base.sites;
+
+        // Đảm bảo mọi node trong sites đều tồn tại trong nodes
+        const fixedSites = {};
+        Object.entries(sites).forEach(([k, v]) => {
+            if (validKeys.has(v)) fixedSites[k] = v;
+        });
+        if (Object.keys(fixedSites).length === 0) {
+            Object.assign(fixedSites, base.sites);
+        }
+
+        const chokes = (g.chokes && typeof g.chokes === 'object' && Object.keys(g.chokes).length > 0)
+            ? g.chokes
+            : base.chokes;
+
+        return {
+            ...base,
+            ...g,
+            nodes,
+            edges,
+            sites: fixedSites,
+            chokes
+        };
+    }
+
+    function buildWalkableGrid(size) {
+        const n = (typeof size === 'number' && size > 10) ? size : 76;
+        const grid = [];
+        for (let y = 0; y < n; y++) {
+            const row = [];
+            for (let x = 0; x < n; x++) {
+                const nx = x / n;
+                const ny = y / n;
+                const inside = nx >= 0.12 && nx <= 0.88 && ny >= 0.12 && ny <= 0.88;
+                row.push(inside);
+            }
+            grid.push(row);
+        }
+        return grid;
+    }
+
+    // Bọc getMapGraph cho mọi map
+    if (typeof getMapGraph === 'function') {
+        const _origGetGraph = getMapGraph;
+        getMapGraph = function(mapName) {
+            const canon = normKey(mapName);
+            let raw = null;
+            try {
+                raw = _origGetGraph(canon) || _origGetGraph(String(mapName || "").toLowerCase()) || _origGetGraph(String(mapName || "").toUpperCase());
+            } catch (e) {
+                raw = null;
+            }
+            return sanitizeGraph(raw, canon);
+        };
+    }
+
+    // Bọc getNavGrid cho mọi map
+    if (typeof getNavGrid === 'function') {
+        const _origGetGrid = getNavGrid;
+        getNavGrid = function(mapName) {
+            const canon = normKey(mapName);
+            let grid = null;
+            try {
+                grid = _origGetGrid(canon) || _origGetGrid(String(mapName || "").toLowerCase()) || _origGetGrid(String(mapName || "").toUpperCase());
+            } catch (e) {
+                grid = null;
+            }
+            if (Array.isArray(grid) && grid.length > 0 && Array.isArray(grid[0])) {
+                return grid;
+            }
+            const sz = (typeof GRID_N === 'number' && GRID_N > 0) ? GRID_N : 76;
+            return buildWalkableGrid(sz);
+        };
+    }
+
+    // Đồng bộ tên map hiện tại giữa pickedMap và seriesMaps
+    function normalizeMatchMaps() {
+        try {
+            const s = (typeof state !== 'undefined' && state) ? state : window.state;
+            const m = s?.match;
+            if (!m) return;
+
+            if (Array.isArray(m.seriesMaps) && m.seriesMaps.length > 0) {
+                m.seriesMaps.forEach(item => {
+                    if (item && item.map) item.map = normKey(item.map);
+                });
+                const idx = Number(m.currentMapIdx ?? 0);
+                if (!m.pickedMap && m.seriesMaps[idx]?.map) {
+                    m.pickedMap = normKey(m.seriesMaps[idx].map);
+                }
+            }
+            if (m.pickedMap) {
+                m.pickedMap = normKey(m.pickedMap);
+            }
+        } catch (e) {}
+    }
+
+    // Bọc vòng lặp mô phỏng & vẽ để chống lỗi ngầm khi đổi sang bất kỳ map nào
+    if (typeof stepFM27Simulation === 'function') {
+        const _origStep = stepFM27Simulation;
+        stepFM27Simulation = function(m, dt) {
+            normalizeMatchMaps();
+            try {
+                return _origStep(m, dt);
+            } catch (err) {
+                console.warn("Map step guard caught:", err);
+            }
+        };
+    }
+
+    if (typeof drawPureFM27Board === 'function') {
+        const _origDraw = drawPureFM27Board;
+        drawPureFM27Board = function(m) {
+            normalizeMatchMaps();
+            const canvas = document.getElementById('tactical-map-canvas');
+            if (canvas && (!canvas.width || !canvas.height)) {
+                canvas.width = 600;
+                canvas.height = 600;
+            }
+            try {
+                return _origDraw(m);
+            } catch (err) {
+                console.warn("Map draw guard caught:", err);
+            }
+        };
+    }
+
+    setInterval(normalizeMatchMaps, 250);
+    normalizeMatchMaps();
+})();
