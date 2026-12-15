@@ -8281,3 +8281,109 @@ setTimeout(() => {
     activateTrueLHMReplicaMode();
     if (state?.match) renderFM27SidePanels();
 }, 200);
+// =========================================================================
+// 27. HOTFIX POV SPECTATOR CARD BOTTOM HUD (CHỐNG GÃY DÒNG KDA, CẮT SỐ MÁU & ẢNH NHỎ)
+// =========================================================================
+(function fixVCTPovBottomCard() {
+    const st = document.createElement('style');
+    st.id = 'vct-pov-hotfix-27';
+    st.textContent = `
+        #vct-pov-card {
+            width: 485px !important;
+            max-width: 96% !important;
+            height: 74px !important;
+            grid-template-columns: 74px minmax(0, 1fr) 108px !important;
+            padding: 0 12px 0 0 !important;
+            box-sizing: border-box !important;
+            overflow: hidden !important;
+            align-items: center !important;
+        }
+        #vct-pov-card .pov-bust-wrap {
+            width: 74px !important;
+            height: 74px !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+        }
+        #vct-pov-card .pov-bust-wrap img {
+            width: 68px !important;
+            height: 68px !important;
+            object-fit: cover !important;
+            object-position: center !important;
+        }
+        #vct-pov-card .pov-center-info {
+            min-width: 0 !important;
+            padding: 0 10px !important;
+            gap: 5px !important;
+            justify-content: center !important;
+        }
+        #vct-pov-card .pov-name-row {
+            display: flex !important;
+            align-items: center !important;
+            gap: 6px !important;
+            white-space: nowrap !important;
+            overflow: hidden !important;
+        }
+        #vct-pov-card .pov-player-ign {
+            font-size: 1.12rem !important;
+            line-height: 1 !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            max-width: 128px !important;
+        }
+        #vct-pov-card .pov-kda-pill {
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            font-size: 0.78rem !important;
+            margin-left: auto !important;
+            color: #cbd5e1 !important;
+        }
+        #vct-pov-card .pov-skills-row {
+            display: flex !important;
+            gap: 5px !important;
+            flex-wrap: nowrap !important;
+        }
+        #vct-pov-card .pov-skill-cell {
+            padding: 2px 5px !important;
+            height: 21px !important;
+            box-sizing: border-box !important;
+            white-space: nowrap !important;
+        }
+        #vct-pov-card .pov-right-vitals {
+            width: 108px !important;
+            padding-left: 8px !important;
+            padding-right: 2px !important;
+            box-sizing: border-box !important;
+            align-items: flex-end !important;
+            justify-content: center !important;
+            overflow: hidden !important;
+        }
+        #vct-pov-card .pov-hp-big {
+            white-space: nowrap !important;
+            align-items: baseline !important;
+            gap: 5px !important;
+        }
+        #vct-pov-card .pov-shield-num {
+            font-size: 0.88rem !important;
+        }
+        #vct-pov-card .pov-health-num {
+            font-size: 1.72rem !important;
+            line-height: 1 !important;
+        }
+        #vct-pov-card .pov-gun-img {
+            height: 16px !important;
+            max-width: 84px !important;
+            margin-top: 3px !important;
+        }
+    `;
+    document.head.appendChild(st);
+
+    // Đảm bảo thẻ POV luôn dùng ảnh Avatar cận mặt 256x256 sắc nét thay vì ảnh toàn thân tí hon
+    const _origUpdatePov = typeof updateVCTObserverPOVCard === 'function' ? updateVCTObserverPOVCard : null;
+    if (_origUpdatePov) {
+        updateVCTObserverPOVCard = function(m) {
+            if (typeof RIOT_VISUAL_FX !== 'undefined') RIOT_VISUAL_FX.bustPortraits = {};
+            _origUpdatePov(m);
+        };
+    }
+})();
