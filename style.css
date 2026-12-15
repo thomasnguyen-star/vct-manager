@@ -1314,3 +1314,445 @@ body.vct-broadcast-mode.show-coach-drawer .fm-bottom-desk {
     color: var(--riot-cream);
     text-shadow: 0 2px 10px rgba(0,0,0,0.95);
 }
+/* ==========================================================================
+   MODULE 26: TRUE VCT / LHM.GG BROADCAST OVERLAY 1:1 REPLICA
+   (Bust Portrait tràn viền, Thanh máu mảnh 4px, Top Winged Scorebug & Clean Radar)
+   ========================================================================== */
+
+/* 1. Ẩn thanh Header/Nav web khi đang ở trong Trận đấu Broadcast để màn hình đen sâu như Stream! */
+body.vct-lhm-replica #sim-section {
+    position: relative;
+    background: #05070a;
+    padding: 0 14px 16px 14px;
+    border: 1px solid #16202c;
+}
+
+/* Ẩn các dải nút công cụ xanh đỏ loè loẹt trên đầu -> Gom vào 1 nút Bánh răng góc phải trên */
+body.vct-lhm-replica .fm-topbar {
+    background: transparent !important;
+    border: none !important;
+    clip-path: none !important;
+    padding: 0 !important;
+    margin-bottom: 12px !important;
+    display: flex !important;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+}
+
+body.vct-lhm-replica .fm-series-strip {
+    position: absolute;
+    left: 6px;
+    top: 8px;
+    font-size: 0.68rem;
+    opacity: 0.7;
+}
+
+body.vct-lhm-replica .fm-view-tools {
+    position: absolute;
+    right: 4px;
+    top: 6px;
+    opacity: 0.22;
+    transition: opacity 0.2s;
+    z-index: 30;
+}
+body.vct-lhm-replica .fm-view-tools:hover {
+    opacity: 1;
+}
+
+/* 2. THANH SCOREBUG CÁNH CHIM CHÍNH GIỮA ĐỈNH MÀN HÌNH (Y HỆT ẢNH MẪU VCT!) */
+.lhm-top-scorebug {
+    width: 780px;
+    max-width: 96%;
+    height: 54px;
+    display: grid;
+    grid-template-columns: 1fr 176px 1fr;
+    align-items: stretch;
+    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.85));
+    margin: 0 auto;
+    position: relative;
+}
+
+.lhm-wing {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    position: relative;
+}
+.lhm-wing.left {
+    background: linear-gradient(90deg, rgba(16, 78, 178, 0.92) 0%, rgba(15, 32, 58, 0.96) 75%, rgba(10, 16, 26, 0.98) 100%);
+    border-top: 3px solid #3b82f6;
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 18px 100%);
+}
+.lhm-wing.right {
+    background: linear-gradient(270deg, rgba(185, 35, 52, 0.92) 0%, rgba(58, 16, 26, 0.96) 75%, rgba(10, 16, 26, 0.98) 100%);
+    border-top: 3px solid #ff4655;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+}
+
+.lhm-team-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.lhm-team-logo-badge {
+    width: 30px;
+    height: 30px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-weight: 900;
+    font-size: 0.85rem;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #fff;
+}
+.lhm-team-name {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.32rem;
+    font-weight: 800;
+    letter-spacing: 1.5px;
+    color: #ffffff;
+    text-transform: uppercase;
+}
+
+.lhm-score-num {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 2.05rem;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1;
+}
+
+.lhm-center-clock {
+    background: #090d13;
+    border-top: 3px solid rgba(255, 255, 255, 0.25);
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    border-right: 1px solid rgba(255, 255, 255, 0.12);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+.lhm-clock-time {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.45rem;
+    font-weight: 900;
+    color: #fff;
+    line-height: 1;
+    letter-spacing: 1.5px;
+}
+.lhm-round-sub {
+    font-size: 0.62rem;
+    font-weight: 800;
+    color: #9fb3c8;
+    letter-spacing: 1.2px;
+    margin-top: 2px;
+}
+
+/* Đế nhỏ PLAYERS LEFT vát nhọn ở ngay đáy Scorebug */
+.lhm-players-left-notch {
+    margin: -1px auto 0 auto;
+    width: 170px;
+    height: 19px;
+    background: #090d13;
+    border-bottom: 1px solid rgba(255,255,255,0.2);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 14px 100%);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #cbd5e1;
+}
+.lhm-alive-cnt.blue { color: #60a5fa; font-size: 0.86rem; }
+.lhm-alive-cnt.red  { color: #ff4655; font-size: 0.86rem; }
+
+/* 3. BỐ CỤC 2 CỘT THẺ TUYỂN THỦ DỒN XUỐNG GÓC DƯỚI + HỘP SPONSOR PHÍA TRÊN (CHUẨN ẢNH MẪU!) */
+body.vct-lhm-replica .fm-symmetric-arena {
+    grid-template-columns: 300px 1fr 300px !important;
+    align-items: end !important;
+    gap: 16px !important;
+}
+
+body.vct-lhm-replica .side-col-header {
+    display: none !important;
+}
+
+.lhm-sponsor-banner {
+    background: linear-gradient(180deg, rgba(16, 24, 35, 0.92), rgba(9, 14, 20, 0.96));
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-top: 2px solid rgba(255, 255, 255, 0.18);
+    height: 62px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 14px) 100%, 14px 100%, 0 calc(100% - 12px));
+}
+.lhm-sponsor-banner small {
+    font-size: 0.58rem;
+    letter-spacing: 2px;
+    color: #64748b;
+    font-weight: 800;
+}
+.lhm-sponsor-banner strong {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.2rem;
+    letter-spacing: 2.5px;
+    color: #e2e8f0;
+}
+
+/* 4. THẺ TUYỂN THỦ LHM / VCT STREAM 1:1 (CHÂN DUNG BÁN THÂN TRÀN VIỀN + THANH MÁU MẢNH 4PX!) */
+body.vct-lhm-replica .vct-cards-stack {
+    gap: 7px !important;
+}
+
+.lhm-player-card {
+    height: 64px;
+    background: linear-gradient(90deg, rgba(13, 19, 28, 0.95) 0%, rgba(18, 26, 38, 0.92) 100%);
+    display: grid;
+    grid-template-columns: 66px 1fr;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    transition: opacity 0.2s, transform 0.15s;
+}
+.lhm-player-card.right-side {
+    grid-template-columns: 1fr 66px;
+    background: linear-gradient(270deg, rgba(13, 19, 28, 0.95) 0%, rgba(28, 16, 22, 0.92) 100%);
+}
+.lhm-player-card.dead {
+    opacity: 0.26;
+    filter: grayscale(100%);
+}
+.lhm-player-card.active-pov {
+    box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65);
+}
+
+/* Khung ảnh Bust Portrait cắt tràn chiều cao 64px ở rìa ngoài cùng */
+.lhm-portrait-cell {
+    width: 66px;
+    height: 64px;
+    position: relative;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 65%, rgba(59, 130, 246, 0.32), transparent 72%);
+}
+.lhm-player-card.right-side .lhm-portrait-cell {
+    background: radial-gradient(circle at 50% 65%, rgba(255, 70, 85, 0.32), transparent 72%);
+}
+.lhm-portrait-cell img {
+    width: 118%;
+    height: 126%;
+    object-fit: cover;
+    object-position: top center;
+    margin-left: -9%;
+}
+
+/* Phần nội dung 2 tầng mảnh chia đôi bởi Thanh Máu Neon 4px ở chính giữa! */
+.lhm-info-cell {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 5px 10px 5px 8px;
+}
+.lhm-player-card.right-side .lhm-info-cell {
+    padding: 5px 8px 5px 10px;
+}
+
+/* Tầng trên: Tên IGN + Các hạt kim cương Ultimate + Số Máu 100 */
+.lhm-row-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+.lhm-player-card.right-side .lhm-row-top {
+    flex-direction: row-reverse;
+}
+
+.lhm-ign {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.02rem;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: 0.8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 96px;
+}
+
+.lhm-ult-dots {
+    font-size: 0.62rem;
+    letter-spacing: 1.5px;
+    color: rgba(255, 255, 255, 0.55);
+    margin-left: auto;
+    margin-right: 6px;
+}
+.lhm-player-card.right-side .lhm-ult-dots {
+    margin-left: 6px;
+    margin-right: auto;
+}
+.lhm-ult-dots.ready {
+    color: #fde047;
+    font-weight: 900;
+    text-shadow: 0 0 8px rgba(253, 224, 71, 0.85);
+}
+
+.lhm-hp-val {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.12rem;
+    font-weight: 900;
+    color: #ffffff;
+    line-height: 1;
+}
+
+/* DẢI THANH MÁU MỎNG 4PX SẮC LẸM CHẠY CẮT NGANG GIỮA THẺ (CHUẨN 100% ẢNH MẪU BÊN PHẢI!) */
+.lhm-thin-hp-track {
+    width: 100%;
+    height: 4px;
+    background: rgba(255, 255, 255, 0.12);
+    position: relative;
+    overflow: hidden;
+    margin: 2px 0;
+}
+.lhm-thin-hp-fill {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    transition: width 0.22s ease;
+}
+.lhm-thin-hp-fill.blue {
+    left: 0;
+    background: linear-gradient(90deg, #2563eb, #38bdf8);
+    box-shadow: 0 0 8px #38bdf8;
+}
+.lhm-thin-hp-fill.red {
+    right: 0;
+    background: linear-gradient(270deg, #e11d48, #ff4655);
+    box-shadow: 0 0 8px #ff4655;
+}
+
+/* Tầng dưới: Hình súng trắng + Các chấm chiêu C/Q/E nhỏ gọn + Ô Tiền đóng khung mờ */
+.lhm-row-bot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 22px;
+}
+.lhm-player-card.right-side .lhm-row-bot {
+    flex-direction: row-reverse;
+}
+
+.lhm-gun-wrap {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+.lhm-player-card.right-side .lhm-gun-wrap {
+    flex-direction: row-reverse;
+}
+.lhm-gun-silhouette {
+    height: 16px;
+    max-width: 78px;
+    object-fit: contain;
+    filter: brightness(0) invert(1);
+    opacity: 0.95;
+}
+.lhm-player-card:not(.right-side) .lhm-gun-silhouette {
+    transform: scaleX(-1);
+}
+
+.lhm-mini-abils {
+    display: flex;
+    gap: 3px;
+    align-items: center;
+}
+.lhm-abil-pip {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.2);
+}
+.lhm-abil-pip.on {
+    background: #e2e8f0;
+}
+
+.lhm-cred-pill {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 1px 6px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #cbd5e1;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+/* 5. RADAR TRÒN / SẠCH CHUẨN MINIMAP VALORANT & BẢNG TAB SCOREBOARD GIỮA MÀN HÌNH */
+body.vct-lhm-replica .fm-board-container {
+    border: none !important;
+    background: radial-gradient(circle at 50% 50%, #0d131c 0%, #05070a 74%) !important;
+    box-shadow: none !important;
+}
+
+/* Bảng TAB In-game Scoreboard chuẩn 2 nửa Xanh Ngọc & Đỏ Hồng như chính giữa ảnh mẫu! */
+.lhm-center-tab-modal {
+    position: absolute;
+    inset: 0;
+    background: rgba(5, 8, 12, 0.78);
+    backdrop-filter: blur(4px);
+    z-index: 24;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 14px;
+}
+.lhm-center-tab-modal.open {
+    display: flex;
+}
+.lhm-tab-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.92rem;
+    box-shadow: 0 16px 40px rgba(0,0,0,0.9);
+}
+.lhm-tab-table th {
+    background: rgba(12, 18, 26, 0.96);
+    color: #94a3b8;
+    font-size: 0.72rem;
+    letter-spacing: 1.2px;
+    padding: 6px 8px;
+    text-align: center;
+    border-bottom: 1px solid rgba(255,255,255,0.15);
+}
+.lhm-tab-table td {
+    padding: 5px 8px;
+    text-align: center;
+    color: #f1f5f9;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+}
+.lhm-tab-row-us {
+    background: rgba(16, 85, 82, 0.52);
+}
+.lhm-tab-row-them {
+    background: rgba(110, 28, 38, 0.52);
+}
+.lhm-tab-divider td {
+    background: #090d13;
+    padding: 4px 10px;
+    font-size: 0.78rem;
+    color: #e2e8f0;
+    text-align: left;
+}

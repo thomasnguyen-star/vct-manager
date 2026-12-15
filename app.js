@@ -8387,3 +8387,778 @@ setTimeout(() => {
         };
     }
 })();
+// =========================================================================
+// 28. ULTIMATE VCT BROADCAST OVERHAUL — TRỌN BỘ HƯỚNG 2 & HƯỚNG 5
+//     - HƯỚNG 2: 5v5 Stage Lock-in + VS Walkout Screen + Glitch Wipe Stingers (ACE/THRIFTY/FLAWLESS/CLUTCH)
+//     - HƯỚNG 5: Continuous LAN Stadium Crowd Ambience & Roar + Full Riot Female Voice Announcer
+// =========================================================================
+(function initUltimateVCTShow28() {
+    if (window.__VCT_ULTIMATE_28__) return;
+    window.__VCT_ULTIMATE_28__ = true;
+
+    const VCT = {
+        soundOn: true,
+        crowdBgNode: null,
+        crowdBgGain: null,
+        portraits: {},
+        lastVoice: "",
+        lastVoiceAt: 0,
+        usEqVal: 0,
+        themEqVal: 0,
+        wasClutchUs: false,
+        wasClutchThem: false,
+        said30s: false,
+        said10s: false,
+        saidOneEnemy: false,
+        hideBannerTimer: null,
+        hideVsTimer: null
+    };
+
+    // 1. CSS ĐỒ HỌA TRUYỀN HÌNH VCT (SÂN KHẤU 5v5 + MÀN HÌNH VS WALKOUT + RÈM QUÉT GLITCH STINGER)
+    const css = document.createElement('style');
+    css.id = 'vct-ultimate-28-style';
+    css.textContent = `
+        /* RÈM QUÉT STINGER & BANNER DANH HIỆU (ACE / FLAWLESS / THRIFTY / CLUTCH) */
+        #vct28-stinger-root {
+            position: fixed; inset: 0; z-index: 9990;
+            pointer-events: none; overflow: hidden;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #vct28-wipe-curtain {
+            position: absolute; top: -25%; bottom: -25%;
+            width: 140%; left: -165%;
+            background: linear-gradient(90deg,
+                transparent 0%,
+                #ff4655 14%, #ffffff 16%,
+                #080d14 19%, #0d1622 50%, #080d14 81%,
+                #00f5d4 84%, transparent 100%);
+            transform: skewX(-20deg);
+            opacity: 0;
+        }
+        #vct28-stinger-root.run-wipe #vct28-wipe-curtain {
+            animation: vctCurtainSwipe 1.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+        @keyframes vctCurtainSwipe {
+            0%   { left: -160%; opacity: 1; }
+            46%  { left: -18%;  opacity: 1; }
+            100% { left: 140%;  opacity: 0; }
+        }
+
+        #vct28-ceremony-card {
+            position: relative;
+            width: 840px; max-width: 95vw;
+            padding: 22px 32px;
+            background: linear-gradient(90deg, transparent 0%, rgba(7,11,17,0.97) 14%, rgba(16,26,38,0.99) 50%, rgba(7,11,17,0.97) 86%, transparent 100%);
+            border-top: 3px solid var(--vct-accent, #00f5d4);
+            border-bottom: 3px solid var(--vct-accent, #00f5d4);
+            text-align: center;
+            opacity: 0; transform: scale(0.82);
+            transition: opacity 0.16s ease, transform 0.24s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+            box-shadow: 0 24px 60px rgba(0,0,0,0.95);
+        }
+        #vct28-ceremony-card.active {
+            opacity: 1; transform: scale(1);
+        }
+        .vct28-kicker {
+            font-family: 'Barlow Condensed', 'Segoe UI', sans-serif;
+            font-size: 0.96rem; font-weight: 800; letter-spacing: 6px;
+            color: var(--vct-accent, #00f5d4); text-transform: uppercase;
+        }
+        .vct28-big-word {
+            font-family: 'Barlow Condensed', 'Segoe UI', sans-serif;
+            font-size: 4.6rem; font-weight: 900; letter-spacing: 8px; line-height: 0.95;
+            color: #ece8e1; text-transform: uppercase; margin: 6px 0;
+            text-shadow: -3px 0 rgba(255,70,85,0.9), 3px 0 rgba(0,245,212,0.9), 0 0 32px var(--vct-accent, #00f5d4);
+            animation: vctGlitchAnim 0.28s steps(2, end) 3;
+        }
+        @keyframes vctGlitchAnim {
+            0%   { transform: translate(0,0) skewX(0deg); }
+            30%  { transform: translate(-4px, 1px) skewX(-5deg); }
+            60%  { transform: translate(4px, -1px) skewX(4deg); }
+            100% { transform: translate(0,0) skewX(0deg); }
+        }
+        .vct28-subline {
+            font-size: 0.94rem; font-weight: 700; letter-spacing: 2.2px;
+            color: #cbd5e1; text-transform: uppercase;
+        }
+
+        /* ĐẠI CẢNH KHAI CUỘC "VS WALKOUT SCREEN" TRƯỚC MAP ĐẤU */
+        #vct28-vs-walkout {
+            position: fixed; inset: 0; z-index: 9988;
+            background: radial-gradient(circle at 50% 50%, rgba(17, 27, 40, 0.97), rgba(5, 8, 13, 0.99));
+            display: none; flex-direction: column; align-items: center; justify-content: center;
+            pointer-events: none;
+        }
+        #vct28-vs-walkout.show {
+            display: flex;
+            animation: vsFadeOut 3.1s ease forwards;
+        }
+        @keyframes vsFadeOut {
+            0%   { opacity: 0; transform: scale(1.04); }
+            12%  { opacity: 1; transform: scale(1); }
+            82%  { opacity: 1; transform: scale(1); }
+            100% { opacity: 0; transform: scale(0.98); }
+        }
+        .vs-teams-banner {
+            display: flex; align-items: center; gap: 34px;
+            font-family: 'Barlow Condensed', sans-serif;
+        }
+        .vs-team-block {
+            padding: 16px 36px;
+            font-size: 2.8rem; font-weight: 900; letter-spacing: 3px; color: #fff;
+            text-transform: uppercase;
+        }
+        .vs-team-block.us {
+            background: linear-gradient(90deg, transparent, rgba(0, 245, 212, 0.25));
+            border-right: 5px solid #00f5d4;
+        }
+        .vs-team-block.them {
+            background: linear-gradient(270deg, transparent, rgba(255, 70, 85, 0.28));
+            border-left: 5px solid #ff4655;
+        }
+        .vs-spark-mid {
+            font-size: 3.4rem; font-weight: 900; color: #e5c158;
+            text-shadow: 0 0 25px rgba(229, 193, 88, 0.9);
+        }
+
+        /* SÂN KHẤU CHỌN TƯỚNG 5v5 CHUẨN IN-GAME VALORANT */
+        #vct28-stage-5v5 {
+            width: 100%; height: 260px;
+            background:
+                radial-gradient(circle at 50% 90%, rgba(255,70,85,0.22), transparent 65%),
+                linear-gradient(180deg, #060a0f 0%, #101b28 75%, #182738 100%);
+            border: 1px solid rgba(236,232,225,0.18);
+            border-bottom: 3px solid #ff4655;
+            margin: 10px 0 16px 0;
+            display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+            padding: 10px 14px 0 14px; box-sizing: border-box; overflow: hidden;
+        }
+        .v28-podium {
+            position: relative; height: 100%; overflow: hidden;
+            border-left: 1px solid rgba(255,255,255,0.07);
+            border-right: 1px solid rgba(255,255,255,0.07);
+            display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+            cursor: pointer; transition: 0.25s;
+        }
+        .v28-podium.role-Duelist    { background: linear-gradient(180deg, transparent 25%, rgba(255, 70, 85, 0.28) 100%); }
+        .v28-podium.role-Controller { background: linear-gradient(180deg, transparent 25%, rgba(0, 245, 212, 0.25) 100%); }
+        .v28-podium.role-Initiator  { background: linear-gradient(180deg, transparent 25%, rgba(46, 213, 115, 0.25) 100%); }
+        .v28-podium.role-Sentinel   { background: linear-gradient(180deg, transparent 25%, rgba(229, 193, 88, 0.25) 100%); }
+        .v28-podium.picking-now     { box-shadow: inset 0 -4px 0 #00f5d4, inset 0 0 25px rgba(0,245,212,0.25); }
+
+        .v28-podium img {
+            position: absolute; top: -8px; left: 50%;
+            transform: translateX(-50%) scale(1.05);
+            height: 262px !important; width: auto !important; max-width: none !important;
+            object-fit: contain; pointer-events: none;
+            filter: drop-shadow(0 10px 20px rgba(0,0,0,0.9));
+            animation: podiumHeroEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        @keyframes podiumHeroEnter {
+            from { opacity: 0; transform: translate(-36%, 22px) scale(0.94); }
+            to   { opacity: 1; transform: translate(-50%, 0) scale(1.05); }
+        }
+        .v28-nameplate {
+            position: relative; z-index: 3; width: 100%;
+            background: linear-gradient(180deg, rgba(7,11,17,0.65), rgba(7,11,17,0.97));
+            border-top: 1px solid rgba(255,255,255,0.22);
+            padding: 6px 4px; text-align: center;
+        }
+
+        /* THANH ĐIỀU KHIỂN ĐẠO DIỄN VCT GÓC PHẢI DƯỚI MÀN HÌNH */
+        #vct28-director-bar {
+            position: fixed; right: 14px; bottom: 14px; z-index: 9995;
+            display: flex; align-items: center; gap: 6px;
+            background: rgba(8, 13, 20, 0.95);
+            border: 1px solid rgba(0, 245, 212, 0.45);
+            border-left: 4px solid #ff4655;
+            padding: 6px 10px;
+            box-shadow: 0 10px 28px rgba(0,0,0,0.85);
+        }
+        .v28-btn {
+            background: #142030; border: 1px solid #2b425b; color: #ece8e1;
+            font-family: 'Barlow Condensed', 'Segoe UI', sans-serif;
+            font-size: 0.8rem; font-weight: 800; letter-spacing: 1px;
+            padding: 4px 10px; cursor: pointer; text-transform: uppercase;
+        }
+        .v28-btn:hover { background: #ff4655; border-color: #ff4655; color: #fff; }
+        .v28-btn.on { border-color: #00f5d4; color: #00f5d4; }
+    `;
+    document.head.appendChild(css);
+
+    // 2. KHỞI TẠO KHUNG ĐỒ HỌA TRÊN BODY
+    function ensureBroadcastDOM() {
+        if (!document.getElementById('vct28-stinger-root')) {
+            const root = document.createElement('div');
+            root.id = 'vct28-stinger-root';
+            root.innerHTML = `
+                <div id="vct28-wipe-curtain"></div>
+                <div id="vct28-ceremony-card">
+                    <div class="vct28-kicker" id="v28-kicker">VALORANT CHAMPIONS TOUR</div>
+                    <div class="vct28-big-word" id="v28-word">ACE</div>
+                    <div class="vct28-subline" id="v28-sub">TEAM WIPEOUT</div>
+                </div>
+            `;
+            document.body.appendChild(root);
+        }
+
+        if (!document.getElementById('vct28-vs-walkout')) {
+            const vs = document.createElement('div');
+            vs.id = 'vct28-vs-walkout';
+            vs.innerHTML = `
+                <div style="font-size:0.9rem; letter-spacing:6px; color:#00f5d4; font-weight:800; margin-bottom:14px;" id="v28-vs-stage">VCT 2027 LIVE BROADCAST</div>
+                <div class="vs-teams-banner">
+                    <div class="vs-team-block us" id="v28-vs-us">GAM ESPORTS</div>
+                    <div class="vs-spark-mid">⚡ VS ⚡</div>
+                    <div class="vs-team-block them" id="v28-vs-them">T1</div>
+                </div>
+                <div style="margin-top:18px; font-family:'Barlow Condensed',sans-serif; font-size:1.5rem; letter-spacing:5px; color:#ece8e1;" id="v28-vs-map">MAP: LOTUS</div>
+            `;
+            document.body.appendChild(vs);
+        }
+
+        if (!document.getElementById('vct28-director-bar')) {
+            const bar = document.createElement('div');
+            bar.id = 'vct28-director-bar';
+            bar.innerHTML = `
+                <span style="font-size:0.74rem; font-weight:900; color:#00f5d4; letter-spacing:1px;">🎥 VCT LIVE:</span>
+                <button class="v28-btn on" id="v28-toggle-audio">🔊 ARENA AUDIO: BẬT</button>
+                <button class="v28-btn" id="v28-demo-vs">⚡ VS INTRO</button>
+                <button class="v28-btn" id="v28-demo-ace">★ ACE</button>
+                <button class="v28-btn" id="v28-demo-thrifty">💸 THRIFTY</button>
+                <button class="v28-btn" id="v28-demo-clutch">🔥 CLUTCH</button>
+            `;
+            document.body.appendChild(bar);
+
+            document.getElementById('v28-toggle-audio').onclick = (e) => {
+                VCT.soundOn = !VCT.soundOn;
+                e.target.classList.toggle('on', VCT.soundOn);
+                e.target.innerText = VCT.soundOn ? '🔊 ARENA AUDIO: BẬT' : '🔇 ARENA AUDIO: TẮT';
+                if (!VCT.soundOn) {
+                    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                    if (VCT.crowdBgGain) VCT.crowdBgGain.gain.value = 0;
+                } else {
+                    startContinuousStadiumAmbience();
+                }
+            };
+            document.getElementById('v28-demo-vs').onclick = () => showVSWalkoutScreen();
+            document.getElementById('v28-demo-ace').onclick = () => {
+                playStingerCeremony("VCT STADIUM HIGHLIGHT", "ACE", `${window.state?.myTeamName || 'GAM ESPORTS'} QUÉT SẠCH CẢ 5 THÀNH VIÊN ĐỐI PHƯƠNG!`, "#e5c158", true);
+                announceVoice("Ace!", true);
+                surgeCrowdRoar(1.0, 3.4);
+            };
+            document.getElementById('v28-demo-thrifty').onclick = () => {
+                playStingerCeremony("ECONOMY UPSET", "THRIFTY", "CHIẾN THẮNG SÚNG ECO TRƯỚC ĐỘI HÌNH FULL BUY!", "#00f5d4", true);
+                announceVoice("Thrifty!", true);
+                surgeCrowdRoar(0.88, 2.6);
+            };
+            document.getElementById('v28-demo-clutch').onclick = () => {
+                playStingerCeremony("1v3 OUTPLAY", "CLUTCH", "PHA LẬT KÈO SINH TỬ TRÊN SÂN KHẤU LAN!", "#e5c158", true);
+                announceVoice("Clutch!", true);
+                surgeCrowdRoar(0.95, 3.0);
+            };
+        }
+    }
+
+    // 3. HƯỚNG 5: HỆ THỐNG ÂM THANH KHÁN GIẢ NHÀ THI ĐẤU LAN LIÊN TỤC & GIỌNG NỮ RIOT ANNOUNCER
+    function getCtx() {
+        if (typeof ensureAudio === 'function') return ensureAudio();
+        window.__vctAudio = window.__vctAudio || new (window.AudioContext || window.webkitAudioContext)();
+        if (window.__vctAudio.state === 'suspended') window.__vctAudio.resume();
+        return window.__vctAudio;
+    }
+
+    // Khởi tạo tiếng rì rầm sân vận động LAN chạy liên tục dưới nền (Continuous Arena Murmur)
+    function startContinuousStadiumAmbience() {
+        if (!VCT.soundOn || VCT.crowdBgNode) {
+            if (VCT.crowdBgGain && VCT.soundOn) VCT.crowdBgGain.gain.value = 0.035;
+            return;
+        }
+        try {
+            const ctx = getCtx();
+            if (!ctx) return;
+            const dur = 4;
+            const buf = ctx.createBuffer(1, ctx.sampleRate * dur, ctx.sampleRate);
+            const ch = buf.getChannelData(0);
+            let b0 = 0, b1 = 0, b2 = 0;
+            for (let i = 0; i < ch.length; i++) {
+                const w = Math.random() * 2 - 1;
+                b0 = 0.997 * b0 + w * 0.099;
+                b1 = 0.963 * b1 + w * 0.296;
+                b2 = 0.570 * b2 + w * 1.052;
+                ch[i] = (b0 + b1 + b2) * 0.12;
+            }
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 340; // Âm rì rầm trầm ấm của khán đài nhà thi đấu kín
+
+            const gain = ctx.createGain();
+            gain.gain.value = 0.035;
+
+            src.connect(lp); lp.connect(gain); gain.connect(ctx.destination);
+            src.start();
+            VCT.crowdBgNode = src;
+            VCT.crowdBgGain = gain;
+        } catch (e) {}
+    }
+
+    // Bùng nổ tiếng khán giả hò reo vỗ tay khi có Highlight!
+    function surgeCrowdRoar(power = 0.75, dur = 2.5) {
+        if (!VCT.soundOn) return;
+        startContinuousStadiumAmbience();
+        try {
+            const ctx = getCtx();
+            if (!ctx) return;
+            const len = Math.floor(ctx.sampleRate * dur);
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const d = buf.getChannelData(0);
+            let b0 = 0, b1 = 0, b2 = 0;
+            for (let i = 0; i < len; i++) {
+                const w = Math.random() * 2 - 1;
+                b0 = 0.997 * b0 + w * 0.099;
+                b1 = 0.963 * b1 + w * 0.296;
+                b2 = 0.570 * b2 + w * 1.052;
+                d[i] = (b0 + b1 + b2 + w * 0.18) * 0.16;
+            }
+            const src = ctx.createBufferSource(); src.buffer = buf;
+            const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(500, ctx.currentTime);
+            bp.frequency.exponentialRampToValueAtTime(980 + power * 380, ctx.currentTime + dur * 0.28);
+            bp.frequency.exponentialRampToValueAtTime(420, ctx.currentTime + dur);
+
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(0.001, ctx.currentTime);
+            g.gain.linearRampToValueAtTime(0.14 + power * 0.20, ctx.currentTime + 0.2);
+            g.gain.exponentialRampToValueAtTime(0.002, ctx.currentTime + dur);
+            src.connect(bp); bp.connect(g); g.connect(ctx.destination);
+            src.start();
+        } catch (e) {}
+    }
+
+    function playBroadcastImpactSFX(isPositive = true) {
+        if (!VCT.soundOn) return;
+        try {
+            const ctx = getCtx();
+            if (!ctx) return;
+            const now = ctx.currentTime;
+            // Cú đập Sub-Bass điện ảnh VCT
+            const sub = ctx.createOscillator(), sg = ctx.createGain();
+            sub.type = 'sine';
+            sub.frequency.setValueAtTime(130, now);
+            sub.frequency.exponentialRampToValueAtTime(30, now + 0.55);
+            sg.gain.setValueAtTime(0.32, now);
+            sg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+            sub.connect(sg); sg.connect(ctx.destination);
+            sub.start(now); sub.stop(now + 0.6);
+
+            // Hợp âm Synth Brass VCT
+            const notes = isPositive ? [220, 277.18, 329.63, 440] : [196, 233.08, 293.66];
+            notes.forEach((f, idx) => {
+                const o = ctx.createOscillator(), g = ctx.createGain(), flt = ctx.createBiquadFilter();
+                o.type = 'sawtooth';
+                flt.type = 'lowpass';
+                flt.frequency.setValueAtTime(1700, now);
+                flt.frequency.exponentialRampToValueAtTime(360, now + 0.65);
+                o.frequency.setValueAtTime(f, now + idx * 0.03);
+                g.gain.setValueAtTime(0.045, now + idx * 0.03);
+                g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+                o.connect(flt); flt.connect(g); g.connect(ctx.destination);
+                o.start(now + idx * 0.03); o.stop(now + 0.7);
+            });
+        } catch (e) {}
+    }
+
+    function announceVoice(phrase, force = false) {
+        if (!VCT.soundOn || !('speechSynthesis' in window)) return;
+        const now = performance.now();
+        if (!force && now - VCT.lastVoiceAt < 1300) return;
+        if (phrase === VCT.lastVoice && now - VCT.lastVoiceAt < 3000) return;
+        try {
+            if (force) window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(phrase);
+            const voices = window.speechSynthesis.getVoices() || [];
+            const fem = voices.find(v => /en/i.test(v.lang) && /(zira|samantha|google us english|aria|female|victoria)/i.test(v.name))
+                     || voices.find(v => /en/i.test(v.lang));
+            if (fem) u.voice = fem;
+            u.lang = 'en-US'; u.rate = 1.05; u.pitch = 1.08; u.volume = 0.92;
+            VCT.lastVoice = phrase;
+            VCT.lastVoiceAt = now;
+            window.speechSynthesis.speak(u);
+        } catch (e) {}
+    }
+
+    // Mở khóa Audio của trình duyệt ngay ở cú click chuột đầu tiên của người chơi
+    window.addEventListener('pointerdown', () => {
+        if (VCT.soundOn) startContinuousStadiumAmbience();
+    }, { once: true });
+
+    // 4. HƯỚNG 2: ĐẠI CẢNH "VS WALKOUT", "STINGER CEREMONY" & "SÂN KHẤU CHỌN TƯỚNG 5v5"
+    function playStingerCeremony(kicker, word, sub, col = "#00f5d4", withWipe = true) {
+        ensureBroadcastDOM();
+        const root = document.getElementById('vct28-stinger-root');
+        const card = document.getElementById('vct28-ceremony-card');
+        document.getElementById('v28-kicker').innerText = kicker;
+        document.getElementById('v28-word').innerText = word;
+        document.getElementById('v28-sub').innerText = sub;
+        card.style.setProperty('--vct-accent', col);
+
+        if (withWipe) {
+            root.classList.remove('run-wipe');
+            void root.offsetWidth;
+            root.classList.add('run-wipe');
+        }
+        card.classList.add('active');
+        playBroadcastImpactSFX(col !== "#ff4655");
+
+        clearTimeout(VCT.hideBannerTimer);
+        VCT.hideBannerTimer = setTimeout(() => card.classList.remove('active'), 2350);
+    }
+
+    function showVSWalkoutScreen() {
+        ensureBroadcastDOM();
+        const m = window.state?.match;
+        const vs = document.getElementById('vct28-vs-walkout');
+        document.getElementById('v28-vs-us').innerText = (window.state?.myTeamName || 'GAM ESPORTS').toUpperCase();
+        document.getElementById('v28-vs-them').innerText = (m?.opponent?.name || 'OPPONENT').toUpperCase();
+        document.getElementById('v28-vs-map').innerText = `MAP ${((m?.currentMapIdx || 0) + 1)} • ${(m?.pickedMap || 'ASCENT').toUpperCase()}`;
+
+        vs.classList.remove('show');
+        void vs.offsetWidth;
+        vs.classList.add('show');
+        playBroadcastImpactSFX(true);
+        surgeCrowdRoar(0.9, 3.0);
+        announceVoice("Match start!", true);
+
+        clearTimeout(VCT.hideVsTimer);
+        VCT.hideVsTimer = setTimeout(() => vs.classList.remove('show'), 3150);
+    }
+
+    // Tải ảnh Full Portrait 2048px cho Sân khấu Chọn Tướng 5v5
+    fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true')
+        .then(r => r.json())
+        .then(j => {
+            (j.data || []).forEach(a => {
+                VCT.portraits[a.displayName.toLowerCase()] = a.fullPortrait || a.bustPortrait || a.displayIcon;
+            });
+            render5v5DraftStage();
+        }).catch(() => {});
+
+    function render5v5DraftStage() {
+        const draftSec = document.getElementById('draft-section');
+        const m = window.state?.match;
+        if (!draftSec || !m || !window.state?.roster) return;
+
+        let stage = document.getElementById('vct28-stage-5v5');
+        if (!stage) {
+            stage = document.createElement('div');
+            stage.id = 'vct28-stage-5v5';
+            const hdr = draftSec.querySelector('.section-header');
+            if (hdr && hdr.nextSibling) draftSec.insertBefore(stage, hdr.nextSibling);
+            else draftSec.prepend(stage);
+        }
+
+        stage.innerHTML = state.roster.map((p, idx) => {
+            const agName = m.ourAgents?.[idx];
+            const agObj = (typeof AGENTS_DB !== 'undefined') ? AGENTS_DB.find(x => x.name === agName) : null;
+            const roleCls = agObj ? `role-${agObj.role}` : '';
+            const art = agName ? (VCT.portraits[agName.toLowerCase()] || (typeof getAgentIconUrl === 'function' ? getAgentIconUrl(agName, 'JT') : '')) : '';
+            return `
+                <div class="v28-podium ${roleCls} ${m.draftCursor === idx ? 'picking-now' : ''}"
+                     onclick="if(typeof setDraftSlot==='function') setDraftSlot(${idx});">
+                    ${art ? `<img src="${art}" alt="${agName}">` : `<span style="margin:auto; font-size:0.82rem; color:#64748b; font-weight:800; letter-spacing:2px;">SELECTING...</span>`}
+                    <div class="v28-nameplate">
+                        <strong style="display:block; color:#fff; font-family:'Barlow Condensed',sans-serif; font-size:1.08rem; letter-spacing:1px;">${p.ign}</strong>
+                        <span style="color:#00f5d4; font-size:0.74rem; font-weight:800; letter-spacing:1.5px; text-transform:uppercase;">${agName || p.role}</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // 5. BỘ GIÁM SÁT TRẬN ĐẤU TỰ ĐỘNG 100% (THEO DÕI MỌI KHOẢNH KHẮC ĐỂ NỔ ĐỒ HỌA & ÂM THANH)
+    let lastRound = -1, lastPhase = "", lastPlanted = false, lastMapIdx = -1, lastDraftSnap = "";
+    let lastTotalKillsUs = 0;
+
+    setInterval(() => {
+        ensureBroadcastDOM();
+        if (!window.state?.match) return;
+        const m = state.match;
+
+        // A. Khi đang ở màn hình Chọn Tướng -> Cập nhật Sân khấu 5v5 & Đọc vang tên Đặc vụ vừa khóa!
+        const draftSec = document.getElementById('draft-section');
+        if (draftSec && draftSec.style.display !== 'none') {
+            const snap = JSON.stringify(m.ourAgents) + m.draftCursor;
+            if (snap !== lastDraftSnap) {
+                const oldAgents = lastDraftSnap ? JSON.parse(lastDraftSnap.slice(0, -1) || '[]') : [];
+                lastDraftSnap = snap;
+                render5v5DraftStage();
+                const newlyLocked = (m.ourAgents || []).find((a, i) => a && a !== oldAgents[i]);
+                if (newlyLocked) announceVoice(newlyLocked, true);
+            }
+        }
+
+        // B. Khi vừa bước vào Round 1 của Map mới -> Nổ đại cảnh VS WALKOUT INTRO!
+        if (m.phase === "BUY" && m.round === 1 && (lastRound !== 1 || m.currentMapIdx !== lastMapIdx)) {
+            lastRound = 1;
+            lastMapIdx = m.currentMapIdx;
+            showVSWalkoutScreen();
+        }
+        // Các cột mốc Đầu Hiệp quan trọng (Halftime Round 13 / Overtime 12-12 / Match Point)
+        else if (m.phase === "BUY" && (m.round !== lastRound || lastPhase !== "BUY")) {
+            lastRound = m.round;
+            VCT.wasClutchUs = false; VCT.wasClutchThem = false;
+            VCT.said30s = false; VCT.said10s = false; VCT.saidOneEnemy = false;
+
+            if (m.round === 13) {
+                playStingerCeremony(`FIRST HALF: ${m.scoreUs} - ${m.scoreThem}`, "HALF TIME • SWAP", "ĐỔI PHE TẤN CÔNG / PHÒNG THỦ • RESET 800 CREDS", "#e5c158", true);
+                announceVoice("Switching sides!", true);
+                surgeCrowdRoar(0.75, 2.5);
+            } else if (m.scoreUs === 12 && m.scoreThem === 12) {
+                playStingerCeremony("TIED 12 - 12", "OVERTIME", "LUẬT THẮNG CÁCH BIỆT 2 HIỆP • 5,000 CREDS", "#e5c158", true);
+                announceVoice("Overtime!", true);
+                surgeCrowdRoar(0.95, 2.9);
+            } else if (m.scoreUs === 12 || m.scoreThem === 12) {
+                const usLead = m.scoreUs > m.scoreThem;
+                playStingerCeremony(`SCORE ${m.scoreUs} - ${m.scoreThem}`, "MATCH POINT", `${usLead ? state.myTeamName : m.opponent.name} CÁCH CHIẾN THẮNG 1 HIỆP!`, usLead ? "#00f5d4" : "#ff4655", true);
+                announceVoice("Match point!", true);
+            }
+        }
+
+        // C. Khi Hạ Rào vào hiệp (BUY -> ACTION): Lưu tổng tiền súng để tính THRIFTY
+        if (m.phase === "ACTION" && lastPhase === "BUY") {
+            const sumEq = (list) => (list || []).reduce((s, p) => s + ((typeof getWeaponInfo === 'function' ? getWeaponInfo(p.weapon)?.cost : 0) || 0) + (p.armor >= 50 ? 1000 : 0), 0);
+            VCT.usEqVal = sumEq(m.playersState);
+            VCT.themEqVal = sumEq(m.oppPlayersState);
+            lastTotalKillsUs = (m.playersState || []).reduce((s, p) => s + (p.kills || 0), 0);
+        }
+
+        // D. Diễn biến trực tiếp trong Hiệp (Spike Planted, 30s, 10s, Last Player Standing, One Enemy Remaining, Roar khi ăn mạng!)
+        if (m.phase === "ACTION" || m.phase === "POSTPLANT") {
+            if (m.spikePlanted && !lastPlanted) {
+                announceVoice("Spike planted!", true);
+                surgeCrowdRoar(0.6, 1.9);
+            }
+
+            const curKillsUs = (m.playersState || []).reduce((s, p) => s + (p.kills || 0), 0);
+            if (curKillsUs > lastTotalKillsUs) {
+                const diff = curKillsUs - lastTotalKillsUs;
+                lastTotalKillsUs = curKillsUs;
+                surgeCrowdRoar(diff >= 2 ? 0.85 : 0.45, diff >= 2 ? 2.3 : 1.4);
+            }
+
+            const aUs = (m.playersState || []).filter(p => p.alive).length;
+            const aTh = (m.oppPlayersState || []).filter(p => p.alive).length;
+
+            if (aUs === 1 && aTh >= 2 && !VCT.wasClutchUs) {
+                VCT.wasClutchUs = true;
+                announceVoice("Last player standing!", true);
+            }
+            if (aTh === 1 && aUs >= 2) {
+                VCT.wasClutchThem = true;
+                if (!VCT.saidOneEnemy) {
+                    VCT.saidOneEnemy = true;
+                    announceVoice("One enemy remaining!");
+                }
+            }
+
+            if (!m.spikePlanted) {
+                if (m.clockSec <= 30 && m.clockSec >= 28 && !VCT.said30s) {
+                    VCT.said30s = true;
+                    announceVoice("Thirty seconds remaining!");
+                } else if (m.clockSec <= 10 && m.clockSec >= 8 && !VCT.said10s) {
+                    VCT.said10s = true;
+                    announceVoice("Ten seconds left!");
+                }
+            }
+        }
+
+        // E. Khi Kết Thúc Hiệp (ENDROUND): Nổ Rèm Quét & Chữ Glitch ACE / CLUTCH / THRIFTY / FLAWLESS / TEAM ACE!
+        if (m.phase === "ENDROUND" && lastPhase !== "ENDROUND") {
+            const aUs = (m.playersState || []).filter(p => p.alive).length;
+            const aTh = (m.oppPlayersState || []).filter(p => p.alive).length;
+            const defused = m.defusingProgress >= 100;
+            const weWon = defused ? (m.ourSide === "DEFENDER") : (aUs > aTh || (aUs === aTh && !m.spikePlanted && m.ourSide === "DEFENDER"));
+
+            const winners = weWon ? m.playersState : m.oppPlayersState;
+            const wName = weWon ? state.myTeamName : m.opponent.name;
+            const survivors = winners.filter(p => p.alive).length;
+            const aceHero = winners.find(p => (p._roundKills || 0) >= 5);
+            const teamAce = winners.length === 5 && winners.every(p => (p._roundKills || 0) === 1);
+            const eqGap = weWon ? (VCT.themEqVal - VCT.usEqVal) : (VCT.usEqVal - VCT.themEqVal);
+
+            if (defused) announceVoice("Spike defused!", true);
+
+            if (aceHero) {
+                playStingerCeremony(`ROUND ${m.round} • ${m.scoreUs}-${m.scoreThem}`, "ACE", `${aceHero.ign} (${wName}) QUÉT SẠCH CẢ 5 MẠNG TRONG HIỆP!`, "#e5c158", true);
+                setTimeout(() => announceVoice("Ace!", true), defused ? 900 : 50);
+                surgeCrowdRoar(1.0, 3.5);
+            } else if ((weWon ? VCT.wasClutchUs : VCT.wasClutchThem) && survivors === 1) {
+                const hero = winners.find(p => p.alive) || winners[0];
+                playStingerCeremony(`ROUND ${m.round} • ${m.scoreUs}-${m.scoreThem}`, "CLUTCH", `${hero.ign} CHIẾN THẮNG PHA ĐẤU TRÍ 1vX CHO ${wName}!`, "#e5c158", true);
+                setTimeout(() => announceVoice("Clutch!", true), defused ? 900 : 50);
+                surgeCrowdRoar(0.95, 3.0);
+            } else if (eqGap >= 6500 && m.round !== 1 && m.round !== 13) {
+                playStingerCeremony(`ECONOMY UPSET • ${m.scoreUs}-${m.scoreThem}`, "THRIFTY", `${wName} ĐÁNH BẠI ĐỘI HÌNH ĐẮT HƠN $${eqGap.toLocaleString()}!`, "#00f5d4", true);
+                setTimeout(() => announceVoice("Thrifty!", true), defused ? 900 : 50);
+                surgeCrowdRoar(0.9, 2.7);
+            } else if (teamAce) {
+                playStingerCeremony(`ROUND ${m.round} • ${m.scoreUs}-${m.scoreThem}`, "TEAM ACE", `CẢ 5 TUYỂN THỦ ${wName} MỖI NGƯỜI HẠ GỤC 1 MẠNG!`, "#00f5d4", true);
+                announceVoice("Team Ace!", true);
+                surgeCrowdRoar(0.85, 2.5);
+            } else if (survivors === 5) {
+                playStingerCeremony(`ROUND ${m.round} • ${m.scoreUs}-${m.scoreThem}`, "FLAWLESS", `${wName} BẢO TOÀN NGUYÊN VẸN CẢ 5 NGƯỜI!`, weWon ? "#00f5d4" : "#ff4655", true);
+                setTimeout(() => announceVoice("Flawless!", true), defused ? 900 : 50);
+                surgeCrowdRoar(0.82, 2.4);
+            } else {
+                playStingerCeremony(`ROUND ${m.round} • ${m.scoreUs}-${m.scoreThem}`, weWon ? `${state.myTeamTag} VICTORY` : `${m.opponent.tag} VICTORY`, `${wName} GIÀNH ĐIỂM HIỆP ĐẤU`, weWon ? "#00f5d4" : "#ff4655", false);
+                surgeCrowdRoar(0.55, 1.8);
+            }
+        }
+
+        lastPhase = m.phase;
+        lastPlanted = !!m.spikePlanted;
+    }, 220);
+
+    ensureBroadcastDOM();
+})();
+// =========================================================================
+// 29. HOTFIX KẾT NỐI BIẾN `let state` & TỰ DÒ KHUNG CHỌN ĐẶC VỤ CHO SÂN KHẤU 5v5
+// =========================================================================
+(function bridgeLetStateAndDraftStage() {
+    // 1. Cầu nối đồng bộ `let state` sang `window.state` liên tục để mọi hiệu ứng Tự Động trong trận chạy 100%!
+    setInterval(() => {
+        try {
+            if (typeof state !== 'undefined' && state) {
+                window.state = state;
+            }
+        } catch (e) {}
+    }, 120);
+
+    // 2. Tải kho ảnh Nghệ thuật Toàn thân từ Riot API cho Sân khấu Chọn Tướng
+    const FULL_ART = {};
+    fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true')
+        .then(r => r.json())
+        .then(j => {
+            (j.data || []).forEach(a => {
+                FULL_ART[a.displayName.toLowerCase()] = a.fullPortrait || a.bustPortrait || a.displayIcon;
+            });
+            lastHash = ""; // Ép vẽ lại ngay khi tải xong ảnh
+        }).catch(() => {});
+
+    // 3. Tự động tìm đúng khung "BƯỚC 2: CHỌN ĐẶC VỤ" trên màn hình của bạn bằng nội dung/cấu trúc thực tế (không phụ thuộc ID!)
+    function findActiveDraftContainer() {
+        const byId = document.getElementById('draft-section') || document.getElementById('agent-draft-section');
+        if (byId && byId.offsetParent !== null) return byId;
+
+        // Dò trực tiếp thẻ chứa tiêu đề "BƯỚC 2: CHỌN ĐẶC VỤ" đang hiển thị trên màn hình
+        const headings = document.querySelectorAll('h2, h3, .section-header');
+        for (const h of headings) {
+            if ((h.textContent || '').includes('CHỌN ĐẶC VỤ') && h.offsetParent !== null) {
+                return h.closest('.card') || h.parentElement.parentElement || h.parentElement;
+            }
+        }
+        return null;
+    }
+
+    function speakAgentLockIn(agentName) {
+        if (!('speechSynthesis' in window)) return;
+        try {
+            window.speechSynthesis.cancel();
+            const u = new SpeechSynthesisUtterance(agentName);
+            const vs = window.speechSynthesis.getVoices() || [];
+            const fem = vs.find(v => /en/i.test(v.lang) && /(zira|samantha|google us english|aria|female|victoria)/i.test(v.name))
+                     || vs.find(v => /en/i.test(v.lang));
+            if (fem) u.voice = fem;
+            u.lang = 'en-US'; u.rate = 1.05; u.pitch = 1.08; u.volume = 0.92;
+            window.speechSynthesis.speak(u);
+        } catch (e) {}
+    }
+
+    let lastHash = "";
+    let prevLockedAgents = [null, null, null, null, null];
+
+    setInterval(() => {
+        let curState = null;
+        try { curState = (typeof state !== 'undefined') ? state : window.state; } catch (e) {}
+        if (!curState || !curState.match || !curState.roster) return;
+
+        const container = findActiveDraftContainer();
+        if (!container) return;
+
+        const m = curState.match;
+        const agentsArr = m.ourAgents || m.pickedAgents || [];
+        const cursor = m.draftCursor ?? 0;
+        const curHash = JSON.stringify(agentsArr) + "_" + cursor + "_" + Object.keys(FULL_ART).length;
+        if (curHash === lastHash && document.getElementById('vct29-real-stage')) return;
+        lastHash = curHash;
+
+        // Phát hiện đặc vụ vừa được click chọn -> Đọc vang tên Đặc vụ như Lock-in thật!
+        agentsArr.forEach((ag, i) => {
+            if (ag && ag !== prevLockedAgents[i]) {
+                speakAgentLockIn(ag);
+            }
+        });
+        prevLockedAgents = [...agentsArr];
+
+        let stage = document.getElementById('vct29-real-stage');
+        if (!stage) {
+            stage = document.createElement('div');
+            stage.id = 'vct29-real-stage';
+            stage.style.cssText = `
+                width: 100%; height: 255px;
+                background: radial-gradient(circle at 50% 90%, rgba(255,70,85,0.24), transparent 65%),
+                            linear-gradient(180deg, #060a0f 0%, #101b28 75%, #182738 100%);
+                border: 1px solid rgba(236,232,225,0.2);
+                border-bottom: 3px solid #ff4655;
+                margin: 12px 0 16px 0;
+                display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+                padding: 10px 14px 0 14px; box-sizing: border-box; overflow: hidden;
+            `;
+            // Chèn ngay bên dưới hàng tiêu đề "BƯỚC 2: CHỌN ĐẶC VỤ"
+            const firstRow = container.firstElementChild;
+            if (firstRow && firstRow.nextSibling) {
+                container.insertBefore(stage, firstRow.nextSibling);
+            } else {
+                container.prepend(stage);
+            }
+        }
+
+        const roleBg = {
+            Duelist:    "linear-gradient(180deg, transparent 25%, rgba(255, 70, 85, 0.30) 100%)",
+            Controller: "linear-gradient(180deg, transparent 25%, rgba(0, 245, 212, 0.26) 100%)",
+            Initiator:  "linear-gradient(180deg, transparent 25%, rgba(46, 213, 115, 0.26) 100%)",
+            Sentinel:   "linear-gradient(180deg, transparent 25%, rgba(229, 193, 88, 0.26) 100%)"
+        };
+
+        stage.innerHTML = curState.roster.map((p, idx) => {
+            const agName = agentsArr[idx];
+            const agObj = (typeof AGENTS_DB !== 'undefined') ? AGENTS_DB.find(x => x.name === agName) : null;
+            const bg = roleBg[agObj?.role || p.role] || "linear-gradient(180deg, transparent 30%, rgba(0,245,212,0.14) 100%)";
+            const artUrl = agName
+                ? (FULL_ART[agName.toLowerCase()] || (typeof getAgentIconUrl === 'function' ? getAgentIconUrl(agName, agObj?.code || 'JT') : ''))
+                : '';
+            const activeGlow = (cursor === idx) ? "box-shadow: inset 0 -4px 0 #00f5d4, inset 0 0 25px rgba(0,245,212,0.28);" : "";
+
+            return `
+                <div onclick="if(typeof setDraftSlot==='function') setDraftSlot(${idx});"
+                     style="position:relative; height:100%; overflow:hidden; cursor:pointer;
+                            border-left:1px solid rgba(255,255,255,0.08); border-right:1px solid rgba(255,255,255,0.08);
+                            display:flex; flex-direction:column; justify-content:flex-end; align-items:center;
+                            background:${bg}; ${activeGlow}">
+                    ${artUrl
+                        ? `<img src="${artUrl}" alt="${agName}" style="position:absolute; top:-8px; left:50%; transform:translateX(-50%); height:258px !important; width:auto !important; max-width:none !important; object-fit:contain; pointer-events:none; filter:drop-shadow(0 10px 18px rgba(0,0,0,0.9));">`
+                        : `<span style="margin:auto; font-family:'Barlow Condensed',sans-serif; font-size:0.95rem; color:#7c93ab; font-weight:800; letter-spacing:2px;">CHỜ KHÓA TƯỚNG...</span>`
+                    }
+                    <div style="position:relative; z-index:3; width:100%; background:linear-gradient(180deg, rgba(7,11,17,0.65), rgba(7,11,17,0.97)); border-top:1px solid rgba(255,255,255,0.22); padding:6px 4px; text-align:center;">
+                        <strong style="display:block; color:#fff; font-family:'Barlow Condensed',sans-serif; font-size:1.1rem; letter-spacing:1px;">${p.ign}</strong>
+                        <span style="color:#00f5d4; font-size:0.75rem; font-weight:800; letter-spacing:1.5px; text-transform:uppercase;">${agName ? `${agName} • ${agObj?.role || p.role}` : p.role}</span>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }, 180);
+})();
