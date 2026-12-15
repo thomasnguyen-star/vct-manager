@@ -7461,3 +7461,823 @@ if (!AUTO_COACH.supervisorInterval) {
     AUTO_COACH.supervisorInterval = setInterval(runAutoSupervisorTick, 350);
 }
 setTimeout(injectAutoMatchControls, 250);
+// =========================================================================
+// 25. RIOT VALORANT GRAPHICS & VCT BROADCAST RENDER ENGINE OVERHAUL
+//     - Chế độ VCT Spectator Cinema tự động (không cần điều khiển thủ công)
+//     - Đồ họa Canvas Volumetric Smokes, Glowing Muzzle Flash, Bullet Hit-Sparks & Agent Bust Portraits
+//     - Thẻ POV Spectator dưới đáy màn hình + Vòng Huy Hiệu Hạ Gục (1K -> 5K ACE) & Âm thanh Pitch chuẩn Riot!
+// =========================================================================
+
+const RIOT_VISUAL_FX = {
+    bustPortraits: {},     // Ảnh bán thân độ phân giải cao của 30 Agents từ valorant-api.com
+    povTarget: null,       // Tuyển thủ đang được máy quay truyền hình theo dõi { p, isUs }
+    povSwitchTimer: 0,
+    muzzleFlashes: [],     // Chớp lửa đầu nòng khi bóp cò: { x, y, angle, col, ttl }
+    hitSparks: [],         // Tia lửa & Chữ X đỏ chuẩn tâm VALORANT khi trúng đạn: { x, y, lethal, col, ttl, maxTtl }
+    killBannerTimer: 0
+};
+
+// 1. Tải ảnh Chân dung Bán thân (Full Portrait / Bust) chính thức của Riot cho thẻ POV dưới đáy màn hình
+async function loadRiotAgentPortraits() {
+    try {
+        const res = await fetch('https://valorant-api.com/v1/agents?isPlayableCharacter=true');
+        const json = await res.json();
+        if (!json.data) return;
+        json.data.forEach(a => {
+            RIOT_VISUAL_FX.bustPortraits[a.displayName.toLowerCase()] = a.bustPortrait || a.fullPortrait || a.displayIcon;
+        });
+    } catch (e) {}
+}
+
+// 2. Âm thanh Kill Sound chuẩn VALORANT (Tăng dần cao độ nốt nhạc từ Kill 1 -> Kill 2 -> Kill 3 -> Kill 4 -> ACE 5 Kills!)
+function playValorantKillBannerSFX(roundKillCount) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    // Bậc thang tần số chuẩn cảm giác âm thanh "Reaver / Default VALORANT Kill Stinger"
+    const baseFreqs = [329.63, 392.00, 466.16, 554.37, 659.25]; // E4 -> G4 -> Bb4 -> C#5 -> E5 (ACE!)
+    const f = baseFreqs[Math.min(4, Math.max(1, roundKillCount) - 1)];
+
+    // Tiếng Thump trầm + Chuông kim loại sắc lẹm
+    const sub = ctx.createOscillator(), subG = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(130, now);
+    sub.frequency.exponentialRampToValueAtTime(42, now + 0.24);
+    subG.gain.setValueAtTime(0.22, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    sub.connect(subG); subG.connect(ctx.destination);
+    sub.start(now); sub.stop(now + 0.27);
+
+    const chime = ctx.createOscillator(), chimeG = ctx.createGain();
+    chime.type = roundKillCount >= 5 ? "sawtooth" : "triangle";
+    chime.frequency.setValueAtTime(f, now);
+    chime.frequency.exponentialRampToValueAtTime(f * 1.015, now + (roundKillCount >= 5 ? 0.75 : 0.35));
+    chimeG.gain.setValueAtTime(0.14, now);
+    chimeG.gain.exponentialRampToValueAtTime(0.001, now + (roundKillCount >= 5 ? 0.78 : 0.38));
+    chime.connect(chimeG); chimeG.connect(ctx.destination);
+    chime.start(now); chime.stop(now + (roundKillCount >= 5 ? 0.8 : 0.4));
+
+    // Nếu là ACE (5 mạng trong 1 hiệp) -> Điểm thêm hợp âm chiến thắng rực rỡ!
+    if (roundKillCount >= 5) {
+        [f * 1.25, f * 1.5, f * 2].forEach((af, idx) => {
+            const o = ctx.createOscillator(), g = ctx.createGain();
+            o.type = "triangle";
+            o.frequency.setValueAtTime(af, now + 0.08 * (idx + 1));
+            g.gain.setValueAtTime(0.11, now + 0.08 * (idx + 1));
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now + 0.08 * (idx + 1)); o.stop(now + 0.92);
+        });
+    }
+}
+
+// 3. Khởi tạo lớp giao diện VCT Broadcast HUD (Thẻ POV dưới đáy + Kill Banner + Nút Bật/Tắt gọn Bàn HLV)
+function setupVCTBroadcastEnvironment() {
+    document.body.classList.add('vct-broadcast-mode');
+
+    const canvasA = document.getElementById('tactical-map-canvas');
+    const canvasB = document.getElementById('coach-draw-canvas');
+    if (canvasA && canvasA.width !== 650) { canvasA.width = 650; canvasA.height = 650; }
+    if (canvasB && canvasB.width !== 650) { canvasB.width = 650; canvasB.height = 650; }
+
+    const boardBox = document.querySelector('.fm-board-container');
+    if (boardBox && !document.getElementById('vct-pov-card')) {
+        const pov = document.createElement('div');
+        pov.id = 'vct-pov-card';
+        pov.className = 'vct-pov-hud';
+        boardBox.appendChild(pov);
+
+        const kb = document.createElement('div');
+        kb.id = 'val-kill-banner';
+        kb.className = 'val-kill-banner';
+        boardBox.appendChild(kb);
+    }
+
+    // Tinh gọn lại thanh công cụ: Đưa nút [🎛️ Bàn HLV] vào góc nếu ai muốn mở lại bảng chỉnh sâu, còn mặc định tự động chạy mượt như xem giải VCT!
+    const tools = document.querySelector('.fm-view-tools');
+    if (tools && !document.getElementById('btn-toggle-coach-desk')) {
+        const deskBtn = document.createElement('button');
+        deskBtn.id = 'btn-toggle-coach-desk';
+        deskBtn.className = 'speed-btn';
+        deskBtn.innerHTML = '🎛️ Bàn HLV';
+        deskBtn.title = 'Ẩn/Hiện bảng điều chỉnh chiến thuật và nhật ký chi tiết phía dưới';
+        deskBtn.onclick = () => {
+            document.body.classList.toggle('show-coach-drawer');
+            deskBtn.classList.toggle('active', document.body.classList.contains('show-coach-drawer'));
+        };
+        tools.appendChild(deskBtn);
+    }
+
+    // Thêm nút [▶ BẮT ĐẦU PHÁT SÓNG TRỰC TIẾP] ngay trên thanh Touchline dưới chân Sa bàn để không cần mở Bàn HLV vẫn xem/bấm qua hiệp được!
+    const touchline = document.querySelector('.fm-touchline-bar');
+    if (touchline && !document.getElementById('vct-quick-action-btn')) {
+        const qBtn = document.createElement('button');
+        qBtn.id = 'vct-quick-action-btn';
+        qBtn.className = 'btn';
+        qBtn.style.cssText = 'padding: 5px 14px; font-size: 0.85rem;';
+        qBtn.innerHTML = '▶ PHÁT SÓNG VCT (AUTO)';
+        qBtn.onclick = () => {
+            if (typeof AUTO_COACH !== 'undefined' && !AUTO_COACH.autoPlayRounds) {
+                toggleFullAutoMatch();
+            }
+            const startBtn = document.getElementById('btn-start-round');
+            const nextMapBtn = document.getElementById('btn-next-bo3-map');
+            const newMatchBtn = document.getElementById('btn-new-match');
+            if (nextMapBtn && nextMapBtn.style.display !== 'none') nextMapBtn.click();
+            else if (newMatchBtn && newMatchBtn.style.display !== 'none') newMatchBtn.click();
+            else if (startBtn && !startBtn.disabled) startBtn.click();
+        };
+        touchline.insertBefore(qBtn, touchline.firstChild);
+    }
+}
+
+// Hiển thị Huy hiệu Xương Sọ Hạ Gục VALORANT (1K -> II -> III -> IV -> ACE!)
+function triggerValorantKillBanner(killer, roundKills, isUsKill) {
+    const kb = document.getElementById('val-kill-banner');
+    if (!kb) return;
+    const isAce = roundKills >= 5;
+    const roman = ["I", "II", "III", "IV", "ACE"][Math.min(4, Math.max(1, roundKills) - 1)];
+    const subTxt = isAce ? `★ ACE • ${killer.ign.toUpperCase()} ★` : (roundKills >= 3 ? `${roundKills}K MULTI-KILL • ${killer.ign.toUpperCase()}` : `${killer.ign.toUpperCase()} ELIMINATION`);
+
+    let pips = '';
+    for (let i = 0; i < Math.min(5, roundKills); i++) pips += `<span class="val-k-pip"></span>`;
+
+    kb.innerHTML = `
+        <div class="val-skull-emblem ${isAce ? 'ace-gold' : ''}" style="${!isUsKill && !isAce ? 'border-color:#ff4655;' : ''}">
+            <span class="val-skull-inner">${isAce ? '★' : roman}</span>
+        </div>
+        <div class="val-kill-pips">${pips}</div>
+        <div class="val-kill-label">${subTxt}</div>
+    `;
+    kb.classList.add('show');
+    RIOT_VISUAL_FX.killBannerTimer = isAce ? 3.2 : 1.55;
+    playValorantKillBannerSFX(roundKills);
+}
+
+// Cập nhật Thẻ POV Spectator ở đáy màn hình (Đạo diễn hình ảnh tự động bám theo ngôi sao đang bắn nhau giống hệt Observer giải VCT!)
+function updateVCTObserverPOVCard(m) {
+    const povEl = document.getElementById('vct-pov-card');
+    if (!povEl || !m) return;
+
+    // Nếu người đang được POV bị hạ gục hoặc hết timer -> Tự động chuyển Camera sang người còn sống đang giao tranh hoặc nhiều mạng nhất!
+    if (!RIOT_VISUAL_FX.povTarget || !RIOT_VISUAL_FX.povTarget.p.alive || RIOT_VISUAL_FX.povSwitchTimer <= 0) {
+        const candidates = [
+            ...m.playersState.filter(p => p.alive).map(p => ({ p, isUs: true })),
+            ...m.oppPlayersState.filter(p => p.alive && (!fogOfWarEnabled || p.isSpotted)).map(p => ({ p, isUs: false }))
+        ];
+        if (candidates.length > 0) {
+            candidates.sort((a, b) => ((b.p.recentKillTimer || 0) * 10 + (b.p._roundKills || 0) * 3 + b.p.kills) - ((a.p.recentKillTimer || 0) * 10 + (a.p._roundKills || 0) * 3 + a.p.kills));
+            RIOT_VISUAL_FX.povTarget = candidates[0];
+            RIOT_VISUAL_FX.povSwitchTimer = 3.5;
+        }
+    }
+
+    const cur = RIOT_VISUAL_FX.povTarget;
+    if (!cur || !cur.p) { povEl.style.display = 'none'; return; }
+    povEl.style.display = 'grid';
+    povEl.classList.toggle('enemy-pov', !cur.isUs);
+
+    const p = cur.p;
+    const teamTag = cur.isUs ? state.myTeamTag : m.opponent.tag;
+    const bustUrl = RIOT_VISUAL_FX.bustPortraits[(p.agent || "Jett").toLowerCase()] || getAgentIconUrl(p.agent, p.agentCode);
+    const wpObj = RIOT_ASSETS.weapons[p.weapon];
+    const gunHtml = wpObj?.killIcon ? `<img src="${wpObj.killIcon}" class="pov-gun-img" alt="${p.weapon}">` : `<strong style="color:#fff;">${p.weapon}</strong>`;
+
+    const skillsHtml = ["C", "Q", "E", "X"].map(slot => {
+        const meta = typeof getAgentSkillMeta === 'function' ? getAgentSkillMeta(p.agent, slot) : { icon: "" };
+        const isUlt = slot === "X";
+        const ready = isUlt ? (p.ultPoints >= p.ultMax) : ((p.abilCharges?.[slot] || 0) > 0);
+        return `
+            <div class="pov-skill-cell ${!ready && !isUlt ? 'off' : ''} ${isUlt && ready ? 'ult-max' : ''}">
+                ${meta.icon ? `<img src="${meta.icon}" alt="${slot}">` : ''}
+                <strong style="font-size:0.7rem; color:${isUlt && ready ? 'var(--riot-gold)' : '#ece8e1'};">
+                    ${isUlt ? (ready ? 'MAX' : `${p.ultPoints}/${p.ultMax}`) : slot}
+                </strong>
+            </div>
+        `;
+    }).join('');
+
+    povEl.innerHTML = `
+        <div class="pov-bust-wrap"><img src="${bustUrl}" alt="${p.agent}"></div>
+        <div class="pov-center-info">
+            <div class="pov-name-row">
+                <span class="pov-team-tag">${teamTag}</span>
+                <span class="pov-player-ign">${p.ign}</span>
+                <small style="color:#9fb3c8; font-weight:700;">${p.agent.toUpperCase()}</small>
+                <span class="pov-kda-pill">${p.kills} / ${p.deaths} / ${p.assists}</span>
+            </div>
+            <div class="pov-skills-row">${skillsHtml}</div>
+        </div>
+        <div class="pov-right-vitals">
+            <div class="pov-hp-big">
+                <span class="pov-shield-num">🛡️${p.armor || 0}</span>
+                <span class="pov-health-num">${p.hp}</span>
+            </div>
+            ${gunHtml}
+        </div>
+    `;
+
+    // Đánh dấu viền trắng trên thẻ tuyển thủ đang được Observer chiếu POV ở 2 cột bên cạnh
+    document.querySelectorAll('#fm-our-player-cards .vct-hp-card').forEach((el, idx) => {
+        el.classList.toggle('spectating-pov', cur.isUs && m.playersState[idx] === p);
+    });
+    document.querySelectorAll('#fm-opp-player-cards .vct-hp-card').forEach((el, idx) => {
+        el.classList.toggle('spectating-pov', !cur.isUs && m.oppPlayersState[idx] === p);
+    });
+}
+
+// 4. Bắt sự kiện Đấu súng để tạo Chớp Lửa Đầu Nòng (Muzzle Flash), Tia Lửa Trúng Đạn (Hit-Spark), Chuyển POV ngay tới người bắn & Nổ Huy Hiệu ACE!
+const _riotOrigStartBuy = startBuyPhaseFM27;
+startBuyPhaseFM27 = function() {
+    _riotOrigStartBuy();
+    setupVCTBroadcastEnvironment();
+    const m = state?.match;
+    if (m) {
+        [...m.playersState, ...m.oppPlayersState].forEach(p => { p._roundKills = 0; });
+        RIOT_VISUAL_FX.muzzleFlashes = [];
+        RIOT_VISUAL_FX.hitSparks = [];
+        RIOT_VISUAL_FX.povTarget = { p: m.playersState[0], isUs: true };
+        // Mặc định bật sẵn Auto-Play + Auto-IGL để người chơi thưởng thức trận đấu như xem Broadcast (không phải điều binh thủ công)
+        if (typeof AUTO_COACH !== 'undefined' && m.round === 1 && !m._autoInitializedOnce) {
+            m._autoInitializedOnce = true;
+            AUTO_COACH.autoPlayRounds = true;
+            AUTO_COACH.autoIGLDecisions = true;
+            if (typeof syncAutoButtonsUI === 'function') syncAutoButtonsUI();
+        }
+    }
+};
+
+const _riotOrigSkirmish = resolveTacticalSkirmishBurst;
+resolveTacticalSkirmishBurst = function(m, graph, walkable, ourP, oppP, preAimDelta) {
+    const prevUsK = ourP.kills;
+    const prevOppK = oppP.kills;
+
+    // Tạo hiệu ứng Chớp lửa đầu nòng (Muzzle Flash) cho cả 2 tay súng đang đấu đạn
+    RIOT_VISUAL_FX.muzzleFlashes.push(
+        { x: ourP.nx, y: ourP.ny, angle: Math.atan2(oppP.ny - ourP.ny, oppP.nx - ourP.nx), col: "#00f5d4", ttl: 0.14 },
+        { x: oppP.nx, y: oppP.ny, angle: Math.atan2(ourP.ny - oppP.ny, ourP.nx - oppP.nx), col: "#ff4655", ttl: 0.14 }
+    );
+
+    _riotOrigSkirmish(m, graph, walkable, ourP, oppP, preAimDelta);
+
+    if (ourP.kills > prevUsK) {
+        ourP._roundKills = (ourP._roundKills || 0) + 1;
+        RIOT_VISUAL_FX.povTarget = { p: ourP, isUs: true };
+        RIOT_VISUAL_FX.povSwitchTimer = 4.5;
+        RIOT_VISUAL_FX.hitSparks.push({ x: oppP.nx, y: oppP.ny, lethal: true, col: "#00f5d4", ttl: 0.85, maxTtl: 0.85 });
+        triggerValorantKillBanner(ourP, ourP._roundKills, true);
+    } else if (oppP.kills > prevOppK) {
+        oppP._roundKills = (oppP._roundKills || 0) + 1;
+        RIOT_VISUAL_FX.povTarget = { p: oppP, isUs: false };
+        RIOT_VISUAL_FX.povSwitchTimer = 4.0;
+        RIOT_VISUAL_FX.hitSparks.push({ x: ourP.nx, y: ourP.ny, lethal: true, col: "#ff4655", ttl: 0.85, maxTtl: 0.85 });
+        triggerValorantKillBanner(oppP, oppP._roundKills, false);
+    } else {
+        // Bắn rỉa trúng máu (Hit Tag Spark)
+        RIOT_VISUAL_FX.hitSparks.push({ x: (ourP.nx + oppP.nx) / 2, y: (ourP.ny + oppP.ny) / 2, lethal: false, col: "#ffeaa7", ttl: 0.28, maxTtl: 0.28 });
+    }
+};
+
+// Cập nhật Timer cho hiệu ứng ánh sáng hạt (Particles) & HUD POV
+const _riotOrigStep = stepFM27Simulation;
+stepFM27Simulation = function(m, dt) {
+    _riotOrigStep(m, dt);
+
+    RIOT_VISUAL_FX.povSwitchTimer -= dt;
+    if (RIOT_VISUAL_FX.killBannerTimer > 0) {
+        RIOT_VISUAL_FX.killBannerTimer -= dt;
+        if (RIOT_VISUAL_FX.killBannerTimer <= 0) {
+            document.getElementById('val-kill-banner')?.classList.remove('show');
+        }
+    }
+
+    RIOT_VISUAL_FX.muzzleFlashes.forEach(f => f.ttl -= dt);
+    RIOT_VISUAL_FX.muzzleFlashes = RIOT_VISUAL_FX.muzzleFlashes.filter(f => f.ttl > 0);
+    RIOT_VISUAL_FX.hitSparks.forEach(s => s.ttl -= dt);
+    RIOT_VISUAL_FX.hitSparks = RIOT_VISUAL_FX.hitSparks.filter(s => s.ttl > 0);
+
+    // Đồng bộ chữ trên nút Phát Sóng Nhanh ở dưới chân Sa bàn
+    const qBtn = document.getElementById('vct-quick-action-btn');
+    if (qBtn && m) {
+        const nextMapBtn = document.getElementById('btn-next-bo3-map');
+        const newMatchBtn = document.getElementById('btn-new-match');
+        if (nextMapBtn && nextMapBtn.style.display !== 'none') qBtn.innerHTML = '▶ SANG MAP BO3 TIẾP THEO';
+        else if (newMatchBtn && newMatchBtn.style.display !== 'none') qBtn.innerHTML = '▶ SANG TRẬN BO3 MỚI';
+        else if (typeof AUTO_COACH !== 'undefined' && AUTO_COACH.autoPlayRounds) qBtn.innerHTML = '🔴 LIVE VCT BROADCAST';
+        else qBtn.innerHTML = '▶ BẬT LIVE AUTO';
+    }
+};
+
+// =========================================================================
+// 5. LỚP SHADER ĐỒ HỌA CANVAS CHUẨN VALORANT IN-GAME (VOLUMETRIC SMOKE, GLOW TRACER,
+//    KILL X MARKER, SPIKE DETONATION WAVE & RIOT SPECULAR AGENT TOKENS)
+// =========================================================================
+const _riotOrigDrawBoard = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    _riotOrigDrawBoard(m);
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    const sc = (typeof TACTICAL_CAMERA !== 'undefined' && TACTICAL_CAMERA.curScale) ? TACTICAL_CAMERA.curScale : 1.0;
+
+    ctx.save();
+    if (sc > 1.01 && typeof TACTICAL_CAMERA !== 'undefined') {
+        ctx.translate(W / 2, H / 2);
+        ctx.scale(sc, sc);
+        ctx.translate(-TACTICAL_CAMERA.curX * W, -TACTICAL_CAMERA.curY * H);
+    }
+
+    // A. Nâng cấp Khói Volumetric 3D (Giống quả cầu khói xoay năng lượng của Omen / Astra / Clove trong game thật!)
+    const nowT = performance.now() * 0.0025;
+    (m.activeUtilities || []).forEach(u => {
+        if (u.type !== "SMOKE") return;
+        const sx = u.x * W, sy = u.y * H, sr = (u.r || 22) * 1.08;
+        ctx.save();
+        const grad = ctx.createRadialGradient(sx - sr * 0.25, sy - sr * 0.25, sr * 0.1, sx, sy, sr);
+        const isTeal = (u.border || "").includes("00e5b0");
+        grad.addColorStop(0, isTeal ? "rgba(38, 95, 92, 0.88)" : "rgba(92, 34, 52, 0.88)");
+        grad.addColorStop(0.72, isTeal ? "rgba(15, 42, 48, 0.92)" : "rgba(46, 16, 28, 0.92)");
+        grad.addColorStop(1, isTeal ? "rgba(0, 245, 212, 0.55)" : "rgba(255, 70, 85, 0.55)");
+
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fillStyle = grad; ctx.fill();
+
+        // Viền vòng cung năng lượng xoay quanh mép quả khói chuẩn Riot VFX
+        ctx.strokeStyle = isTeal ? "#00f5d4" : "#ff4655";
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, nowT, nowT + Math.PI * 1.35);
+        ctx.stroke();
+        ctx.restore();
+    });
+
+    // B. Vẽ Đường Đạn Phát Sáng Kép (Glowing Laser Core + Bloom) & Chớp Lửa Đầu Nòng (Muzzle Flash Cone)!
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+
+    (m.activeTracers || []).forEach(tr => {
+        const x1 = tr.x1 * W, y1 = tr.y1 * H, x2 = tr.x2 * W, y2 = tr.y2 * H;
+        // Quầng sáng ngoài
+        ctx.strokeStyle = tr.col || "#ffeaa7";
+        ctx.lineWidth = 4.2;
+        ctx.globalAlpha = 0.45;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+        // Lõi đạn trắng rực ở tâm
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    });
+
+    RIOT_VISUAL_FX.muzzleFlashes.forEach(mf => {
+        const mx = mf.x * W, my = mf.y * H;
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(mf.angle);
+        ctx.fillStyle = "#fff5cc";
+        ctx.globalAlpha = Math.min(1, mf.ttl * 7);
+        ctx.beginPath();
+        ctx.moveTo(11, 0);
+        ctx.lineTo(25, -5.5);
+        ctx.lineTo(21, 0);
+        ctx.lineTo(25, 5.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+    });
+
+    // C. Hiệu ứng Tia Lửa Trúng Đạn & Dấu X Hạ Gục Chuẩn Crosshair Kill-Confirm của VALORANT!
+    RIOT_VISUAL_FX.hitSparks.forEach(sp => {
+        const hx = sp.x * W, hy = sp.y * H;
+        const p = 1 - (sp.ttl / sp.maxTtl);
+        ctx.save();
+        ctx.strokeStyle = sp.col;
+        ctx.lineWidth = sp.lethal ? 2.6 : 1.6;
+        ctx.globalAlpha = 1 - p;
+
+        const inner = sp.lethal ? 4 + p * 6 : 2;
+        const outer = sp.lethal ? 13 + p * 11 : 7 + p * 5;
+        for (let k = 0; k < 4; k++) {
+            const ang = Math.PI / 4 + (k * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(hx + Math.cos(ang) * inner, hy + Math.sin(ang) * inner);
+            ctx.lineTo(hx + Math.cos(ang) * outer, hy + Math.sin(ang) * outer);
+            ctx.stroke();
+        }
+        ctx.restore();
+    });
+
+    ctx.restore(); // Kết thúc chế độ hòa trộn ánh sáng 'lighter'
+
+    // D. Vòng xung nhịp C4 Spike đỏ rực chuẩn hiệu ứng Spike Beep tăng tốc khi sắp nổ!
+    if (m.spikePlanted && m.spikePos) {
+        const bx = m.spikePos.x * W, by = m.spikePos.y * H;
+        const freq = m.clockSec <= 10 ? 0.026 : (m.clockSec <= 20 ? 0.015 : 0.008);
+        const wave = (performance.now() * freq) % 1;
+        ctx.save();
+        ctx.strokeStyle = `rgba(255, 70, 85, ${1 - wave})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(bx, by, 10 + wave * 34, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+    }
+
+    // E. Đánh dấu Vòng Tâm Ngắm Trắng Sáng quanh Tuyển Thủ đang được Camera POV chiếu dưới đáy màn hình!
+    if (RIOT_VISUAL_FX.povTarget && RIOT_VISUAL_FX.povTarget.p.alive) {
+        const tp = RIOT_VISUAL_FX.povTarget.p;
+        if (RIOT_VISUAL_FX.povTarget.isUs || !fogOfWarEnabled || tp.isSpotted) {
+            const px = tp.nx * W, py = tp.ny * H;
+            ctx.save();
+            ctx.strokeStyle = "#ece8e1";
+            ctx.lineWidth = 1.8;
+            ctx.setLineDash([5, 4]);
+            ctx.beginPath(); ctx.arc(px, py, 18.5, 0, Math.PI * 2); ctx.stroke();
+            ctx.restore();
+        }
+    }
+
+    ctx.restore();
+
+    // F. Lớp Viền Khung Ngắm Kỹ Thuật 4 Góc (Riot Spectator Corner Brackets & Vignette)
+    ctx.save();
+    ctx.strokeStyle = "rgba(236, 232, 225, 0.32)";
+    ctx.lineWidth = 2;
+    const pad = 8, len = 18;
+    // 4 góc khung ngắm Broadcast
+    [[pad, pad, 1, 1], [W - pad, pad, -1, 1], [pad, H - pad, 1, -1], [W - pad, H - pad, -1, -1]].forEach(([gx, gy, sx, sy]) => {
+        ctx.beginPath();
+        ctx.moveTo(gx, gy + sy * len);
+        ctx.lineTo(gx, gy);
+        ctx.lineTo(gx + sx * len, gy);
+        ctx.stroke();
+    });
+    ctx.restore();
+
+    updateVCTObserverPOVCard(m);
+};
+
+// Tự động nạp ảnh Bust Portrait từ Riot API & kích hoạt giao diện VCT Broadcast ngay khi mở trang
+loadRiotAgentPortraits();
+setTimeout(setupVCTBroadcastEnvironment, 250);
+// =========================================================================
+// 26. FIXED VCT / LHM.GG BROADCAST HUD 1:1 (TỰ ĐÓNG GÓI CSS KHÓA CỨNG KHÔNG BAO GIỜ VỠ ẢNH)
+// =========================================================================
+
+function injectLockedLHMStyles() {
+    if (document.getElementById('lhm-locked-style-tag')) return;
+    const st = document.createElement('style');
+    st.id = 'lhm-locked-style-tag';
+    st.textContent = `
+        /* Ép cứng bố cục 3 cột: Trái 290px - Giữa Bản Đồ 620px - Phải 290px */
+        body.vct-lhm-replica .fm-symmetric-arena {
+            display: grid !important;
+            grid-template-columns: 290px minmax(580px, 1fr) 290px !important;
+            align-items: center !important;
+            gap: 14px !important;
+            max-width: 1340px !important;
+            margin: 0 auto !important;
+        }
+        body.vct-lhm-replica .fm-center-pitch {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            min-width: 580px !important;
+        }
+        body.vct-lhm-replica .fm-board-container {
+            width: 600px !important;
+            height: 600px !important;
+            min-width: 600px !important;
+            min-height: 600px !important;
+            position: relative !important;
+            overflow: hidden !important;
+            background: radial-gradient(circle at 50% 50%, #101722 0%, #06090e 74%) !important;
+            border: 1px solid rgba(255,255,255,0.12) !important;
+        }
+        body.vct-lhm-replica #tactical-map-canvas,
+        body.vct-lhm-replica #coach-draw-canvas {
+            width: 600px !important;
+            height: 600px !important;
+        }
+        body.vct-lhm-replica .side-col-header { display: none !important; }
+
+        /* Thanh Winged Scorebug chuẩn VCT chính giữa đỉnh màn hình */
+        .lhm-top-scorebug {
+            width: 760px; max-width: 96%; height: 52px;
+            display: grid; grid-template-columns: 1fr 166px 1fr;
+            margin: 0 auto; filter: drop-shadow(0 6px 16px rgba(0,0,0,0.85));
+        }
+        .lhm-wing {
+            display: flex; align-items: center; justify-content: space-between; padding: 0 20px;
+        }
+        .lhm-wing.left {
+            background: linear-gradient(90deg, #1248a8 0%, #0f203a 75%, #090e16 100%);
+            border-top: 3px solid #38bdf8;
+            clip-path: polygon(0 0, 100% 0, 100% 100%, 16px 100%);
+        }
+        .lhm-wing.right {
+            background: linear-gradient(270deg, #b82032 0%, #3a101a 75%, #090e16 100%);
+            border-top: 3px solid #ff4655;
+            clip-path: polygon(0 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+        }
+        .lhm-center-clock {
+            background: #080c12; border-top: 3px solid rgba(255,255,255,0.28);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .lhm-players-left-notch {
+            margin: 0 auto 8px auto; width: 166px; height: 18px;
+            background: #080c12;
+            clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%);
+            display: flex; align-items: center; justify-content: space-between;
+            padding: 0 16px; font-size: 0.68rem; font-weight: 800; color: #cbd5e1;
+        }
+
+        /* Hộp Sponsor phía trên 2 cột thẻ */
+        .lhm-sponsor-banner {
+            background: linear-gradient(180deg, #121b28, #090e15);
+            border: 1px solid rgba(255,255,255,0.1);
+            height: 52px; margin-bottom: 10px;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            clip-path: polygon(0 0, 100% 0, 100% calc(100% - 10px), calc(100% - 12px) 100%, 12px 100%, 0 calc(100% - 10px));
+        }
+
+        /* KHÓA CỨNG THẺ TUYỂN THỦ CAO ĐÚNG 62PX & ẢNH AGENT 62x62PX KHÔNG BAO GIỜ TRÀN! */
+        .lhm-player-card {
+            width: 100% !important;
+            height: 62px !important;
+            max-height: 62px !important;
+            background: linear-gradient(90deg, rgba(12, 18, 27, 0.96), rgba(18, 27, 39, 0.94));
+            display: grid !important;
+            grid-template-columns: 62px minmax(0, 1fr) !important;
+            overflow: hidden !important;
+            border: 1px solid rgba(255,255,255,0.09);
+            box-sizing: border-box !important;
+        }
+        .lhm-player-card.right-side {
+            grid-template-columns: minmax(0, 1fr) 62px !important;
+            background: linear-gradient(270deg, rgba(12, 18, 27, 0.96), rgba(29, 15, 22, 0.94));
+        }
+        .lhm-player-card.dead { opacity: 0.28 !important; filter: grayscale(100%) !important; }
+        .lhm-player-card.active-pov { outline: 1.5px solid rgba(255,255,255,0.75) !important; }
+
+        .lhm-portrait-cell {
+            width: 62px !important;
+            height: 62px !important;
+            max-width: 62px !important;
+            max-height: 62px !important;
+            overflow: hidden !important;
+            position: relative !important;
+            background: radial-gradient(circle at 50% 60%, rgba(56, 189, 248, 0.28), #0a0f16 75%);
+        }
+        .lhm-player-card.right-side .lhm-portrait-cell {
+            background: radial-gradient(circle at 50% 60%, rgba(255, 70, 85, 0.28), #0a0f16 75%);
+        }
+        .lhm-portrait-cell img {
+            width: 62px !important;
+            height: 62px !important;
+            max-width: 62px !important;
+            max-height: 62px !important;
+            object-fit: cover !important;
+            display: block !important;
+        }
+
+        .lhm-info-cell {
+            display: flex; flex-direction: column; justify-content: space-between;
+            padding: 4px 9px; min-width: 0; overflow: hidden;
+        }
+        .lhm-row-top, .lhm-row-bot {
+            display: flex; align-items: center; justify-content: space-between; gap: 5px;
+        }
+        .lhm-player-card.right-side .lhm-row-top,
+        .lhm-player-card.right-side .lhm-row-bot { flex-direction: row-reverse; }
+
+        /* Thanh máu mảnh 4px cắt ngang giữa thẻ giống hệt ảnh VCT mẫu */
+        .lhm-thin-hp-track {
+            width: 100%; height: 4px; background: rgba(255,255,255,0.13);
+            position: relative; overflow: hidden;
+        }
+        .lhm-thin-hp-fill { position: absolute; top: 0; bottom: 0; transition: width 0.2s ease; }
+        .lhm-thin-hp-fill.blue { left: 0; background: linear-gradient(90deg, #2563eb, #00f5d4); }
+        .lhm-thin-hp-fill.red  { right: 0; background: linear-gradient(270deg, #e11d48, #ff4655); }
+
+        .lhm-gun-img {
+            height: 15px !important; max-height: 15px !important; width: auto !important; max-width: 72px !important;
+            object-fit: contain !important; filter: brightness(0) invert(1);
+        }
+        .lhm-player-card:not(.right-side) .lhm-gun-img { transform: scaleX(-1); }
+
+        /* Khóa cứng cả ảnh trong thẻ POV dưới đáy bản đồ không bao giờ bị phình to */
+        #vct-pov-card {
+            width: 430px !important; max-width: 92% !important; height: 68px !important; overflow: hidden !important;
+        }
+        #vct-pov-card .pov-bust-wrap {
+            width: 72px !important; height: 68px !important; overflow: hidden !important;
+        }
+        #vct-pov-card .pov-bust-wrap img {
+            width: 72px !important; height: 68px !important; object-fit: cover !important;
+        }
+    `;
+    document.head.appendChild(st);
+}
+
+function activateTrueLHMReplicaMode() {
+    injectLockedLHMStyles();
+    document.body.classList.add('vct-broadcast-mode', 'vct-lhm-replica');
+
+    // Khớp lại kích thước Canvas 600x600 sắc nét vừa vặn mọi màn hình Laptop/PC
+    const c1 = document.getElementById('tactical-map-canvas');
+    const c2 = document.getElementById('coach-draw-canvas');
+    if (c1 && c1.width !== 600) { c1.width = 600; c1.height = 600; }
+    if (c2 && c2.width !== 600) { c2.width = 600; c2.height = 600; }
+
+    // Tắt các ô vuông màu Lãnh thổ & Nón tầm nhìn đè lên bản đồ
+    if (typeof TERRITORY_ENGINE !== 'undefined') TERRITORY_ENGINE.showOverlay = false;
+    if (typeof showVisionCones !== 'undefined') showVisionCones = false;
+
+    const topbar = document.querySelector('.fm-topbar');
+    const oldSb = document.querySelector('.fm-scorebug');
+    if (topbar && oldSb && !document.getElementById('lhm-winged-scorebug')) {
+        oldSb.style.display = 'none';
+        const sbWrap = document.createElement('div');
+        sbWrap.id = 'lhm-winged-scorebug';
+        sbWrap.style.width = '100%';
+        sbWrap.innerHTML = `
+            <div class="lhm-top-scorebug">
+                <div class="lhm-wing left">
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <span id="lhm-us-badge" style="background:rgba(255,255,255,0.14); padding:2px 7px; font-weight:900; font-size:0.8rem;">GAM</span>
+                        <strong id="lhm-us-name" style="font-size:1.18rem; letter-spacing:1.2px; color:#fff;">GAM ESPORTS</strong>
+                    </div>
+                    <strong id="lhm-us-score" style="font-size:1.85rem; color:#fff;">0</strong>
+                </div>
+                <div class="lhm-center-clock">
+                    <strong id="lhm-clock-val" style="font-size:1.38rem; color:#fff; line-height:1;">1:40</strong>
+                    <small id="lhm-round-txt" style="font-size:0.62rem; color:#94a3b8; font-weight:800; margin-top:2px;">ROUND 1 / 24</small>
+                </div>
+                <div class="lhm-wing right">
+                    <strong id="lhm-them-score" style="font-size:1.85rem; color:#fff;">0</strong>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <strong id="lhm-them-name" style="font-size:1.18rem; letter-spacing:1.2px; color:#fff;">T1</strong>
+                        <span id="lhm-them-badge" style="background:rgba(255,255,255,0.14); padding:2px 7px; font-weight:900; font-size:0.8rem;">T1</span>
+                    </div>
+                </div>
+            </div>
+            <div class="lhm-players-left-notch">
+                <span id="lhm-alive-us" style="color:#38bdf8; font-size:0.85rem;">5</span>
+                <span>PLAYERS LEFT</span>
+                <span id="lhm-alive-them" style="color:#ff4655; font-size:0.85rem;">5</span>
+            </div>
+        `;
+        topbar.insertBefore(sbWrap, topbar.firstChild);
+    }
+
+    const leftCol = document.querySelector('.vct-side-col.col-us');
+    const rightCol = document.querySelector('.vct-side-col.col-them');
+    if (leftCol && !document.getElementById('lhm-sponsor-left')) {
+        leftCol.insertAdjacentHTML('afterbegin', `
+            <div class="lhm-sponsor-banner" id="lhm-sponsor-left">
+                <small style="font-size:0.55rem; color:#64748b; letter-spacing:2px; font-weight:800;">OFFICIAL PARTNER</small>
+                <strong id="lhm-sp-name-l" style="font-size:1.05rem; letter-spacing:2px; color:#e2e8f0;">RED BULL GAMING</strong>
+            </div>
+        `);
+    }
+    if (rightCol && !document.getElementById('lhm-sponsor-right')) {
+        rightCol.insertAdjacentHTML('afterbegin', `
+            <div class="lhm-sponsor-banner" id="lhm-sponsor-right">
+                <small style="font-size:0.55rem; color:#64748b; letter-spacing:2px; font-weight:800;">VCT BROADCAST</small>
+                <strong style="font-size:1.05rem; letter-spacing:2px; color:#e2e8f0;">VALORANT CHAMPIONS TOUR</strong>
+            </div>
+        `);
+    }
+}
+
+// Dùng ảnh Cận Mặt Chính Thức (displayIcon 256x256 của Riot) thay vì ảnh toàn thân 2048px -> Gương mặt Agent to rõ đúng 100% ảnh VCT mẫu và không bao giờ phình khung!
+function buildLHMCardHtml(p, isRightSide, isCurrentPov) {
+    const faceUrl = getAgentIconUrl(p.agent, p.agentCode);
+    const hpPct = p.alive ? Math.max(0, Math.min(100, p.hp)) : 0;
+    const ultReady = p.ultPoints >= p.ultMax;
+
+    let ultStr = '';
+    if (ultReady) ultStr = '<span style="color:#fde047; font-weight:900;">★ READY</span>';
+    else {
+        for (let i = 0; i < p.ultMax; i++) ultStr += i < p.ultPoints ? '•' : '◦';
+    }
+
+    const wpObj = RIOT_ASSETS.weapons[p.weapon];
+    const gunHtml = wpObj?.killIcon
+        ? `<img src="${wpObj.killIcon}" class="lhm-gun-img" alt="${p.weapon}">`
+        : `<span style="font-size:0.72rem; font-weight:800; color:#fff;">${p.weapon}</span>`;
+
+    const cOn = (p.abilCharges?.C || 0) > 0;
+    const qOn = (p.abilCharges?.Q || 0) > 0;
+    const eOn = (p.abilCharges?.E || 0) > 0;
+    const dot = (on) => `<span style="display:inline-block; width:5px; height:5px; border-radius:50%; background:${on ? '#e2e8f0' : 'rgba(255,255,255,0.18)'};"></span>`;
+
+    const portraitBlock = `<div class="lhm-portrait-cell"><img src="${faceUrl}" alt="${p.agent}"></div>`;
+    const infoBlock = `
+        <div class="lhm-info-cell">
+            <div class="lhm-row-top">
+                <strong style="font-size:0.92rem; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:92px;">${p.ign.toUpperCase()}</strong>
+                <span style="font-size:0.68rem; letter-spacing:1px; color:#94a3b8;">${ultStr}</span>
+                <strong style="font-size:1.02rem; color:#fff;">${p.alive ? p.hp : 0}</strong>
+            </div>
+            <div class="lhm-thin-hp-track">
+                <div class="lhm-thin-hp-fill ${isRightSide ? 'red' : 'blue'}" style="width:${hpPct}%;"></div>
+            </div>
+            <div class="lhm-row-bot">
+                <div style="display:flex; align-items:center; gap:6px; ${isRightSide ? 'flex-direction:row-reverse;' : ''}">
+                    ${gunHtml}
+                    <span style="display:inline-flex; gap:3px;">${dot(cOn)}${dot(qOn)}${dot(eOn)}</span>
+                </div>
+                <span style="background:rgba(255,255,255,0.07); border:1px solid rgba(255,255,255,0.13); padding:1px 5px; font-size:0.72rem; font-weight:700; color:#cbd5e1;">
+                    ${p.alive && p.armor > 0 ? `<span style="color:#7dd3fc;">🛡️${p.armor}</span> ` : ''}¤${(p.creds || 0).toLocaleString()}
+                </span>
+            </div>
+        </div>
+    `;
+
+    return `
+        <div class="lhm-player-card ${isRightSide ? 'right-side' : ''} ${!p.alive ? 'dead' : ''} ${isCurrentPov ? 'active-pov' : ''}">
+            ${isRightSide ? infoBlock + portraitBlock : portraitBlock + infoBlock}
+        </div>
+    `;
+}
+
+// Khóa ảnh trong hàm POV dưới đáy cũng dùng ảnh Cận Mặt `getAgentIconUrl` để tránh phình 2048px
+if (typeof RIOT_VISUAL_FX !== 'undefined') {
+    RIOT_VISUAL_FX.bustPortraits = {};
+}
+loadRiotAgentPortraits = async function() {}; // Ngắt tải ảnh full-body 2048px gây vỡ khung
+
+const _lhmFixedOrigRender = renderFM27SidePanels;
+renderFM27SidePanels = function() {
+    _lhmFixedOrigRender();
+    const m = state?.match;
+    if (!m) return;
+    activateTrueLHMReplicaMode();
+
+    const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+    setTxt('lhm-us-badge', state.myTeamTag);
+    setTxt('lhm-us-name', state.myTeamName.toUpperCase());
+    setTxt('lhm-us-score', m.scoreUs);
+    setTxt('lhm-them-badge', m.opponent.tag);
+    setTxt('lhm-them-name', m.opponent.name.toUpperCase());
+    setTxt('lhm-them-score', m.scoreThem);
+    setTxt('lhm-clock-val', formatTime(m.clockSec));
+    setTxt('lhm-round-txt', m.spikePlanted ? '💣 SPIKE PLANTED' : `ROUND ${m.round} / 24`);
+    setTxt('lhm-alive-us', m.playersState.filter(p => p.alive).length);
+    setTxt('lhm-alive-them', m.oppPlayersState.filter(p => p.alive).length);
+
+    const povP = (typeof RIOT_VISUAL_FX !== 'undefined') ? RIOT_VISUAL_FX?.povTarget?.p : null;
+    const ourStack = document.getElementById('fm-our-player-cards');
+    const oppStack = document.getElementById('fm-opp-player-cards');
+    if (ourStack) ourStack.innerHTML = m.playersState.map(p => buildLHMCardHtml(p, false, povP === p)).join('');
+    if (oppStack) oppStack.innerHTML = m.oppPlayersState.map(op => buildLHMCardHtml(op, true, povP === op)).join('');
+};
+
+const _lhmFixedOrigClock = updateScorebugClock;
+updateScorebugClock = function(phaseLbl, sec, planted, bannerText, isRedBanner) {
+    _lhmFixedOrigClock(phaseLbl, sec, planted, bannerText, isRedBanner);
+    const m = state?.match;
+    const clkEl = document.getElementById('lhm-clock-val');
+    const rndEl = document.getElementById('lhm-round-txt');
+    if (clkEl) { clkEl.innerText = formatTime(sec); clkEl.style.color = planted ? '#ff4655' : '#ffffff'; }
+    if (rndEl && m) rndEl.innerText = planted ? '💣 SPIKE PLANTED' : `${phaseLbl} • R${m.round}/24`;
+};
+
+const _lhmFixedOrigDraw = drawPureFM27Board;
+drawPureFM27Board = function(m) {
+    const canvas = document.getElementById('tactical-map-canvas');
+    if (!canvas || !m) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+
+    const savedTagsUs = m.playersState.map(p => p.behaviorTag);
+    const savedTagsOp = m.oppPlayersState.map(p => p.behaviorTag);
+    m.playersState.forEach(p => { p.behaviorTag = ""; p._commTimer = 0; });
+    m.oppPlayersState.forEach(p => { p.behaviorTag = ""; });
+
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    const rad = W * 0.465;
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, rad, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = "#0b0f15"; ctx.fillRect(0, 0, W, H);
+
+    _lhmFixedOrigDraw(m);
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(226, 232, 240, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(W / 2, H / 2, rad, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+
+    m.playersState.forEach((p, i) => { p.behaviorTag = savedTagsUs[i]; });
+    m.oppPlayersState.forEach((p, i) => { p.behaviorTag = savedTagsOp[i]; });
+};
+
+setTimeout(() => {
+    activateTrueLHMReplicaMode();
+    if (state?.match) renderFM27SidePanels();
+}, 200);

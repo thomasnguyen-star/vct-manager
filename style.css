@@ -938,3 +938,379 @@ td { padding: 9px 10px; border-bottom: 1px solid var(--val-border); font-size: 0
     border-color: #a55eea;
     color: #fff;
 }
+/* ==========================================================================
+   MODULE 25: RIOT VALORANT CLIENT & OFFICIAL VCT BROADCAST GRAPHICS OVERHAUL
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,800&family=Rajdhani:wght@600;700&display=swap');
+
+:root {
+    --riot-bg: #0f1923;
+    --riot-dark: #080d13;
+    --riot-cream: #ece8e1;
+    --riot-red: #ff4655;
+    --riot-teal: #00f5d4;
+    --riot-gold: #e5c158;
+}
+
+body {
+    background-color: var(--riot-bg) !important;
+    background-image:
+        radial-gradient(circle at 15% 15%, rgba(255, 70, 85, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 85% 80%, rgba(0, 245, 212, 0.06) 0%, transparent 45%),
+        linear-gradient(180deg, #0a1017 0%, #0f1923 100%) !important;
+    font-family: 'Rajdhani', 'Segoe UI', sans-serif !important;
+    color: var(--riot-cream) !important;
+}
+
+/* Mọi nút bấm & thẻ chuyển sang góc vát chéo 45 độ đặc trưng của VALORANT Client */
+.btn, .card, .vct-hp-card, .fm-scorebug, .modal-box {
+    border-radius: 0 !important;
+}
+
+header {
+    background: rgba(10, 16, 23, 0.96) !important;
+    border-bottom: 1px solid rgba(236, 232, 225, 0.14) !important;
+    letter-spacing: 0.8px;
+}
+
+.brand h1, h2, h3, .fm-sb-score, .fm-sb-clock strong, .vhp-ign, .vhp-hp-num {
+    font-family: 'Barlow Condensed', sans-serif !important;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.btn {
+    background: var(--riot-red) !important;
+    color: var(--riot-cream) !important;
+    font-family: 'Barlow Condensed', sans-serif !important;
+    font-size: 0.95rem !important;
+    letter-spacing: 1.4px !important;
+    text-transform: uppercase;
+    clip-path: polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px);
+    border: none !important;
+}
+.btn:hover {
+    background: #ff5e6b !important;
+}
+
+/* ẨN SẠCH CÁC DÒNG HƯỚNG DẪN HLV / RTS RƯỜM RÀ ĐỂ NHƯỜNG CHỖ CHO MÀN HÌNH BROADCAST */
+body.vct-broadcast-mode .fm-assman-banner,
+body.vct-broadcast-mode #rts-live-guide,
+body.vct-broadcast-mode #fm-map-control-bar,
+body.vct-broadcast-mode .vhp-role-footer,
+body.vct-broadcast-mode .econ-sub-bar {
+    display: none !important;
+}
+
+/* Thu gọn bàn giấy HLV xuống ngăn kéo ẩn (Chỉ hiện khi người xem bấm nút [⚙️ TACTICS]) */
+body.vct-broadcast-mode .fm-bottom-desk {
+    display: none;
+}
+body.vct-broadcast-mode.show-coach-drawer .fm-bottom-desk {
+    display: grid;
+}
+
+/* THANH TỈ SỐ TRUNG TÂM CHUẨN VCT MASTERS / CHAMPIONS SCOREBUG */
+.fm-topbar {
+    background: linear-gradient(90deg, rgba(8,13,19,0.95) 0%, rgba(18,28,39,0.98) 50%, rgba(8,13,19,0.95) 100%) !important;
+    border: none !important;
+    border-top: 2px solid var(--riot-red) !important;
+    border-bottom: 1px solid rgba(236, 232, 225, 0.16) !important;
+    padding: 6px 14px !important;
+    clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 12px 100%);
+}
+
+.fm-scorebug {
+    background: #090e14 !important;
+    border: 1px solid rgba(236, 232, 225, 0.2) !important;
+    clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 10px 100%, 0 50%);
+    padding: 3px 22px !important;
+}
+
+.fm-sb-score.teal { color: var(--riot-teal) !important; font-size: 1.85rem !important; text-shadow: 0 0 14px rgba(0, 245, 212, 0.45); }
+.fm-sb-score.red  { color: var(--riot-red) !important; font-size: 1.85rem !important; text-shadow: 0 0 14px rgba(255, 70, 85, 0.45); }
+
+.fm-sb-clock {
+    background: linear-gradient(180deg, #16212e, #0c121a) !important;
+    border-left: 1px solid rgba(255,255,255,0.15);
+    border-right: 1px solid rgba(255,255,255,0.15);
+    padding: 2px 18px !important;
+}
+.fm-sb-clock strong {
+    font-size: 1.55rem !important;
+    letter-spacing: 1.5px;
+    color: #ffffff !important;
+}
+
+/* 2 CỘT THẺ MÁU 5v5 BÊN TRÁI & PHẢI CHUẨN OVERLAY GIẢI ĐẤU RIOT */
+.vct-side-col {
+    background: transparent !important;
+    border: none !important;
+    padding: 2px !important;
+}
+
+.vct-hp-card {
+    background: rgba(12, 19, 28, 0.92) !important;
+    border: none !important;
+    border-bottom: 1px solid rgba(236, 232, 225, 0.12) !important;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+    position: relative;
+}
+.col-us .vct-hp-card {
+    border-left: 4px solid var(--riot-teal) !important;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+.col-them .vct-hp-card {
+    border-right: 4px solid var(--riot-red) !important;
+    clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+}
+.vct-hp-card.spectating-pov {
+    outline: 2px solid var(--riot-cream);
+    box-shadow: 0 0 18px rgba(236, 232, 225, 0.35);
+}
+
+.vhp-avatar {
+    width: 40px !important;
+    height: 40px !important;
+    border-radius: 0 !important;
+    border: none !important;
+    background: linear-gradient(180deg, #1d2c3d, #0b1118) !important;
+}
+
+.vhp-bar-track {
+    height: 30px !important;
+    background: rgba(7, 11, 16, 0.95) !important;
+}
+.col-us .vhp-bar-fill {
+    background: linear-gradient(90deg, #00c4a7 0%, #00f5d4 100%) !important;
+}
+.col-them .vhp-bar-fill {
+    background: linear-gradient(270deg, #d6303e 0%, #ff4655 100%) !important;
+}
+.vhp-ign {
+    font-size: 1.05rem !important;
+    letter-spacing: 0.8px !important;
+}
+.vhp-hp-num {
+    font-size: 1.18rem !important;
+}
+
+/* KHUNG RADAR CHÍNH GIỮA & THẺ SPECTATOR POV HUD DƯỚI ĐÁY (Y HỆT TRONG GAME VALORANT!) */
+.fm-board-container {
+    width: 650px !important;
+    height: 650px !important;
+    border-radius: 0 !important;
+    border: 1px solid rgba(236, 232, 225, 0.22) !important;
+    background: #070b10 !important;
+    box-shadow: 0 12px 42px rgba(0, 0, 0, 0.78), inset 0 0 40px rgba(0, 0, 0, 0.85) !important;
+}
+
+/* KILLFEED GÓC TRÊN PHẢI CHUẨN IN-GAME VALORANT */
+.board-killfeed-overlay .kf-item {
+    border-radius: 0 !important;
+    padding: 4px 10px !important;
+    font-family: 'Barlow Condensed', sans-serif !important;
+    font-size: 0.92rem !important;
+    letter-spacing: 0.6px;
+    border: none !important;
+    border-right: 4px solid var(--riot-teal) !important;
+    background: linear-gradient(90deg, rgba(12, 20, 28, 0.85), rgba(0, 245, 212, 0.22)) !important;
+    clip-path: polygon(8px 0, 100% 0, 100% 100%, 0 100%);
+}
+.board-killfeed-overlay .kf-item.enemy-kill {
+    border-right-color: var(--riot-red) !important;
+    background: linear-gradient(90deg, rgba(12, 20, 28, 0.85), rgba(255, 70, 85, 0.25)) !important;
+}
+
+/* THẺ POV SPECTATOR NGƯỜI ĐANG ĐƯỢC CAMERA THEO DÕI Ở CHÍNH GIỮA ĐÁY MÀN HÌNH */
+.vct-pov-hud {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 16;
+    width: 470px;
+    max-width: 94%;
+    height: 76px;
+    background: linear-gradient(90deg, rgba(9, 14, 21, 0.96) 0%, rgba(19, 30, 42, 0.96) 65%, rgba(9, 14, 21, 0.96) 100%);
+    border: 1px solid rgba(236, 232, 225, 0.25);
+    border-bottom: 3px solid var(--riot-teal);
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 14px, 100% 100%, 0 100%, 0 14px);
+    display: grid;
+    grid-template-columns: 82px 1fr 122px;
+    align-items: center;
+    padding: 0 12px 0 0;
+    pointer-events: none;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.8);
+}
+.vct-pov-hud.enemy-pov {
+    border-bottom-color: var(--riot-red);
+}
+
+.pov-bust-wrap {
+    width: 82px;
+    height: 76px;
+    overflow: hidden;
+    position: relative;
+    background: radial-gradient(circle at 50% 60%, rgba(0, 245, 212, 0.25), transparent 70%);
+}
+.vct-pov-hud.enemy-pov .pov-bust-wrap {
+    background: radial-gradient(circle at 50% 60%, rgba(255, 70, 85, 0.28), transparent 70%);
+}
+.pov-bust-wrap img {
+    width: 105%;
+    height: 115%;
+    object-fit: cover;
+    object-position: top center;
+}
+
+.pov-center-info {
+    padding: 0 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.pov-name-row {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+}
+.pov-team-tag {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.85rem;
+    font-weight: 800;
+    color: var(--riot-teal);
+}
+.vct-pov-hud.enemy-pov .pov-team-tag { color: var(--riot-red); }
+.pov-player-ign {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.3rem;
+    font-weight: 900;
+    color: #fff;
+    letter-spacing: 1px;
+}
+.pov-kda-pill {
+    margin-left: auto;
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #9fb3c8;
+}
+
+.pov-skills-row {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+}
+.pov-skill-cell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    padding: 2px 6px;
+}
+.pov-skill-cell.off { opacity: 0.25; }
+.pov-skill-cell.ult-max {
+    border-color: var(--riot-gold);
+    background: rgba(229, 193, 88, 0.22);
+}
+.pov-skill-cell img {
+    width: 15px;
+    height: 15px;
+    filter: brightness(0) invert(1);
+}
+
+.pov-right-vitals {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    border-left: 1px solid rgba(255, 255, 255, 0.12);
+    padding-left: 10px;
+}
+.pov-hp-big {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-family: 'Barlow Condensed', sans-serif;
+}
+.pov-shield-num {
+    font-size: 1rem;
+    font-weight: 800;
+    color: #9ad1ff;
+}
+.pov-health-num {
+    font-size: 2.05rem;
+    font-weight: 900;
+    line-height: 0.9;
+    color: #ffffff;
+}
+.pov-gun-img {
+    height: 19px;
+    max-width: 95px;
+    object-fit: contain;
+    filter: brightness(0) invert(1);
+    margin-top: 3px;
+}
+
+/* HUY HIỆU HẠ GỤC VALORANT (KILL BANNER SKULL + MULTI-KILL PIP & ACE CEREMONY!) */
+.val-kill-banner {
+    position: absolute;
+    bottom: 98px;
+    left: 50%;
+    transform: translateX(-50%) scale(0.9);
+    z-index: 20;
+    pointer-events: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    opacity: 0;
+    transition: opacity 0.15s ease, transform 0.18s cubic-bezier(0.18, 0.89, 0.32, 1.28);
+}
+.val-kill-banner.show {
+    opacity: 1;
+    transform: translateX(-50%) scale(1);
+}
+.val-skull-emblem {
+    width: 54px;
+    height: 54px;
+    background: radial-gradient(circle, rgba(255, 70, 85, 0.95) 0%, rgba(140, 15, 30, 0.95) 75%);
+    border: 2px solid var(--riot-cream);
+    transform: rotate(45deg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 26px rgba(255, 70, 85, 0.85);
+}
+.val-skull-emblem.ace-gold {
+    background: radial-gradient(circle, #ffeaa7 0%, #e5b84b 55%, #b37400 100%);
+    box-shadow: 0 0 38px rgba(229, 184, 75, 1);
+}
+.val-skull-inner {
+    transform: rotate(-45deg);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.45rem;
+    font-weight: 900;
+    color: #fff;
+}
+.val-kill-pips {
+    display: flex;
+    gap: 5px;
+    margin-top: 11px;
+}
+.val-k-pip {
+    width: 8px;
+    height: 8px;
+    background: var(--riot-cream);
+    transform: rotate(45deg);
+    box-shadow: 0 0 8px #fff;
+}
+.val-kill-label {
+    margin-top: 3px;
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 900;
+    letter-spacing: 3px;
+    color: var(--riot-cream);
+    text-shadow: 0 2px 10px rgba(0,0,0,0.95);
+}
